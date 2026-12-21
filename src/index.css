@@ -10,3 +10,344 @@ body {
   color: #1a1a1a;
   -webkit-font-smoothing: antialiased;
 }
+/* ============================================================
+   ТЕМНАЯ ТЕМА - РАБОТАЕТ ТОЛЬКО ПРИ КЛАССЕ .dark-theme НА BODY
+   ============================================================ */
+
+/* Основной фон при темной теме */
+body.dark-theme {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+/* Всё внутри делаем черным */
+body.dark-theme * {
+  background-color: #000000 !important;
+  border-color: #1a1a1a !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+}
+
+/* КАРТОЧКИ КНИГ: делаем темно-серыми с рамкой, чтобы их было видно на черном */
+body.dark-theme .book-card,
+body.dark-theme .card,
+body.dark-theme .book-card-link .book-card,
+body.dark-theme .settings-card,
+body.dark-theme .add-card-placeholder {
+  background-color: #111111 !important;
+  border: 1px solid #333333 !important;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.9) !important;
+}
+
+/* ПОЛЕ ПОИСКА: ВОЗВРАЩАЕМ БЕЛЫЙ КВАДРАТ (как вы и просили) */
+body.dark-theme input,
+body.dark-theme .search-input,
+body.dark-theme input[type="search"] {
+  background-color: #ffffff !important;
+  color: #111111 !important;
+  border: 1px solid #cccccc !important;
+  border-radius: 20px !important;
+}
+
+body.dark-theme .search-input::placeholder,
+body.dark-theme input[type="search"]::placeholder {
+  color: #888888 !important;
+}
+
+/* КНОПКИ: делаем их заметными */
+body.dark-theme button,
+body.dark-theme .btn-primary,
+body.dark-theme .add-book-btn {
+  background-color: #222222 !important;
+  border: 1px solid #444444 !important;
+  color: #ffffff !important;
+}
+
+body.dark-theme button:hover {
+  background-color: #333333 !important;
+}
+
+/* КАРТИНКИ (обложки): слегка затемняем, но оставляем видимыми */
+body.dark-theme img {
+  filter: brightness(0.75) !important;
+}
+
+/* ССЫЛКИ И ВКЛАДКИ: делаем контрастными */
+body.dark-theme a,
+body.dark-theme .tab-btn.active {
+  color: #6c63ff !important;
+  border-bottom-color: #6c63ff !important;
+}
+/* ===== КАРТОЧКА ВНЕШНЕГО ВИДА И ПЕРЕКЛЮЧАТЕЛЬ ===== */
+.theme-card .theme-icon-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+}
+
+.theme-card .theme-icon-badge.light {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+
+.theme-card .theme-icon-badge.dark {
+  background: rgba(129, 140, 248, 0.2);
+  color: #818cf8;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+}
+
+.theme-card .theme-row {
+  align-items: center;
+}
+
+.theme-status-pill {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.theme-status-pill.on {
+  background: rgba(99, 102, 241, 0.16);
+  color: #818cf8;
+}
+
+.theme-status-pill.off {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+
+/* ===== ОБЩАЯ ТЁМНАЯ ТЕМА ===== */
+html.dark-theme,
+body.dark-theme {
+  background-color: #0f1117 !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark-theme #root,
+body.dark-theme #root {
+  background-color: #0f1117 !important;
+  color: #f3f4f6 !important;
+  min-height: 100vh;
+}
+
+/* Карточки */
+html.dark-theme .book-card,
+body.dark-theme .book-card,
+html.dark-theme .settings-card,
+body.dark-theme .settings-card {
+  background-color: #181c26 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: #f3f4f6 !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Текст */
+html.dark-theme .book-title,
+body.dark-theme .book-title,
+html.dark-theme .settings-title,
+body.dark-theme .settings-title,
+html.dark-theme .setting-label,
+body.dark-theme .setting-label {
+  color: #f3f4f6 !important;
+}
+
+html.dark-theme .book-author,
+body.dark-theme .book-author,
+html.dark-theme .setting-desc,
+body.dark-theme .setting-desc,
+html.dark-theme .form-label,
+body.dark-theme .form-label {
+  color: #9ca3af !important;
+}
+
+/* Поля ввода */
+html.dark-theme input,
+body.dark-theme input,
+html.dark-theme textarea,
+body.dark-theme textarea,
+html.dark-theme select,
+body.dark-theme select,
+html.dark-theme .form-input,
+body.dark-theme .form-input {
+  background-color: #121620 !important;
+  color: #f3f4f6 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html.dark-theme input::placeholder,
+body.dark-theme input::placeholder,
+html.dark-theme textarea::placeholder,
+body.dark-theme textarea::placeholder {
+  color: #6b7280 !important;
+}
+
+html.dark-theme input:focus,
+body.dark-theme input:focus,
+html.dark-theme textarea:focus,
+body.dark-theme textarea:focus,
+html.dark-theme select:focus,
+body.dark-theme select:focus {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25) !important;
+  outline: none;
+}
+
+/* Вкладки */
+html.dark-theme .tab-btn,
+body.dark-theme .tab-btn {
+  background: transparent !important;
+  color: #9ca3af !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html.dark-theme .tab-btn:hover,
+body.dark-theme .tab-btn:hover {
+  color: #f3f4f6 !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+html.dark-theme .tab-btn.active,
+body.dark-theme .tab-btn.active {
+  background: #6366f1 !important;
+  color: #ffffff !important;
+  border-color: #6366f1 !important;
+}
+
+/* Кнопки */
+html.dark-theme .export-btn,
+body.dark-theme .export-btn,
+html.dark-theme .more-btn,
+body.dark-theme .more-btn {
+  background-color: #222736 !important;
+  color: #f3f4f6 !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html.dark-theme .export-btn:hover,
+body.dark-theme .export-btn:hover,
+html.dark-theme .more-btn:hover,
+body.dark-theme .more-btn:hover {
+  background-color: #2a3042 !important;
+}
+
+html.dark-theme .export-btn.secondary,
+body.dark-theme .export-btn.secondary {
+  background-color: transparent !important;
+  color: #f3f4f6 !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+html.dark-theme .export-btn.secondary:hover,
+body.dark-theme .export-btn.secondary:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.dark-theme .danger-btn,
+body.dark-theme .danger-btn {
+  color: #f87171 !important;
+  border-color: rgba(248, 113, 113, 0.4) !important;
+}
+
+/* Выпадающее меню */
+html.dark-theme .dropdown-menu,
+body.dark-theme .dropdown-menu {
+  background-color: #222736 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55) !important;
+}
+
+html.dark-theme .dropdown-item,
+body.dark-theme .dropdown-item {
+  color: #f3f4f6 !important;
+}
+
+html.dark-theme .dropdown-item:hover,
+body.dark-theme .dropdown-item:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.dark-theme .dropdown-item.delete-item,
+body.dark-theme .dropdown-item.delete-item {
+  color: #f87171 !important;
+}
+
+/* Переключатели */
+html.dark-theme .toggle-switch .slider,
+body.dark-theme .toggle-switch .slider {
+  background-color: #374151 !important;
+}
+
+html.dark-theme .toggle-switch input:checked + .slider,
+body.dark-theme .toggle-switch input:checked + .slider {
+  background-color: #6366f1 !important;
+}
+
+/* Статусы книг */
+html.dark-theme .status-badge.my-status,
+body.dark-theme .status-badge.my-status {
+  background-color: rgba(52, 211, 153, 0.16) !important;
+  color: #34d399 !important;
+}
+
+html.dark-theme .status-badge.given-status,
+body.dark-theme .status-badge.given-status {
+  background-color: rgba(251, 191, 36, 0.16) !important;
+  color: #fbbf24 !important;
+}
+
+html.dark-theme .status-badge.taken-status,
+body.dark-theme .status-badge.taken-status {
+  background-color: rgba(129, 140, 248, 0.18) !important;
+  color: #818cf8 !important;
+}
+
+/* Модалка «Отдать книгу» */
+html.dark-theme .give-modal-card,
+body.dark-theme .give-modal-card {
+  background-color: #181c26 !important;
+  color: #f3f4f6 !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+html.dark-theme .give-select,
+body.dark-theme .give-select,
+html.dark-theme .give-input,
+body.dark-theme .give-input,
+html.dark-theme .give-users-list,
+body.dark-theme .give-users-list {
+  background-color: #121620 !important;
+  color: #f3f4f6 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+/* Скроллбар */
+html.dark-theme ::-webkit-scrollbar,
+body.dark-theme ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+html.dark-theme ::-webkit-scrollbar-track,
+body.dark-theme ::-webkit-scrollbar-track {
+  background: #0f1117;
+}
+
+html.dark-theme ::-webkit-scrollbar-thumb,
+body.dark-theme ::-webkit-scrollbar-thumb {
+  background: #2e3446;
+  border-radius: 999px;
+  border: 2px solid #0f1117;
+}
+
+html.dark-theme ::-webkit-scrollbar-thumb:hover,
+body.dark-theme ::-webkit-scrollbar-thumb:hover {
+  background: #3f4760;
+}

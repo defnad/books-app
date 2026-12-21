@@ -7,6 +7,17 @@
     <title>Bookly</title>
   </head>
   <body>
+    <script>
+      (function () {
+        try {
+          const saved = localStorage.getItem('darkMode');
+          if (saved === 'true') {
+            document.documentElement.classList.add('dark-theme');
+            document.body.classList.add('dark-theme');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

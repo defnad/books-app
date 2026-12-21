@@ -1,0 +1,303 @@
+/* ===== ОБЩАЯ ПАЛИТРА ТЁМНОЙ ТЕМЫ ===== */
+html.dark-theme,
+body.dark-theme {
+  --bg-main: #0f1117;
+  --bg-card: #181c26;
+  --bg-elevated: #222736;
+  --bg-input: #121620;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-main: #f3f4f6;
+  --text-muted: #9ca3af;
+  --accent: #6366f1;
+
+  background-color: var(--bg-main) !important;
+  color: var(--text-main);
+}
+
+html.dark-theme body,
+body.dark-theme {
+  background-color: var(--bg-main) !important;
+  color: var(--text-main);
+}
+
+html.dark-theme #root,
+body.dark-theme #root {
+  background-color: var(--bg-main);
+  color: var(--text-main);
+  min-height: 100vh;
+}
+
+/* ===== КАРТОЧКИ ===== */
+html.dark-theme .book-card,
+body.dark-theme .book-card,
+html.dark-theme .settings-card,
+body.dark-theme .settings-card,
+html.dark-theme .add-card-placeholder,
+body.dark-theme .add-card-placeholder {
+  background-color: var(--bg-card) !important;
+  border-color: var(--border-subtle) !important;
+  color: var(--text-main) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+}
+
+html.dark-theme .book-card-link,
+body.dark-theme .book-card-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ===== ТЕКСТ ===== */
+html.dark-theme .book-title,
+body.dark-theme .book-title,
+html.dark-theme .settings-title,
+body.dark-theme .settings-title,
+html.dark-theme .setting-label,
+body.dark-theme .setting-label {
+  color: var(--text-main) !important;
+}
+
+html.dark-theme .book-author,
+body.dark-theme .book-author,
+html.dark-theme .setting-desc,
+body.dark-theme .setting-desc,
+html.dark-theme .form-label,
+body.dark-theme .form-label {
+  color: var(--text-muted) !important;
+}
+
+/* ===== ПОЛЯ ВВОДА ===== */
+html.dark-theme .form-input,
+body.dark-theme .form-input,
+html.dark-theme input[type="text"],
+body.dark-theme input[type="text"],
+html.dark-theme input[type="email"],
+body.dark-theme input[type="email"],
+html.dark-theme input[type="password"],
+body.dark-theme input[type="password"],
+html.dark-theme input[type="number"],
+body.dark-theme input[type="number"],
+html.dark-theme input[type="url"],
+body.dark-theme input[type="url"],
+html.dark-theme textarea,
+body.dark-theme textarea,
+html.dark-theme select,
+body.dark-theme select {
+  background-color: var(--bg-input) !important;
+  color: var(--text-main) !important;
+  border: 1px solid var(--border-strong) !important;
+}
+
+html.dark-theme input::placeholder,
+body.dark-theme input::placeholder,
+html.dark-theme textarea::placeholder,
+body.dark-theme textarea::placeholder {
+  color: #6b7280 !important;
+}
+
+html.dark-theme .form-input:focus,
+body.dark-theme .form-input:focus,
+html.dark-theme input:focus,
+body.dark-theme input:focus,
+html.dark-theme textarea:focus,
+body.dark-theme textarea:focus,
+html.dark-theme select:focus,
+body.dark-theme select:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25) !important;
+  outline: none;
+}
+
+/* ===== ВКЛАДКИ / SUBHEADER ===== */
+html.dark-theme .subheader,
+body.dark-theme .subheader {
+  border-color: var(--border-subtle) !important;
+}
+
+html.dark-theme .tab-btn,
+body.dark-theme .tab-btn {
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+html.dark-theme .tab-btn:hover,
+body.dark-theme .tab-btn:hover {
+  color: var(--text-main) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+}
+
+html.dark-theme .tab-btn.active,
+body.dark-theme .tab-btn.active {
+  background: var(--accent) !important;
+  color: #fff !important;
+  border-color: var(--accent) !important;
+}
+
+/* ===== КНОПКИ ===== */
+html.dark-theme .add-book-btn,
+body.dark-theme .add-book-btn,
+html.dark-theme .save-btn,
+body.dark-theme .save-btn {
+  background: linear-gradient(135deg, #6366f1, #7c3aed) !important;
+  color: #fff !important;
+  border: none !important;
+}
+
+html.dark-theme .export-btn,
+body.dark-theme .export-btn,
+html.dark-theme .more-btn,
+body.dark-theme .more-btn {
+  background-color: var(--bg-elevated) !important;
+  color: var(--text-main) !important;
+  border: 1px solid var(--border-subtle) !important;
+}
+
+html.dark-theme .export-btn:hover,
+body.dark-theme .export-btn:hover,
+html.dark-theme .more-btn:hover,
+body.dark-theme .more-btn:hover {
+  background-color: #2a3042 !important;
+  border-color: var(--border-strong) !important;
+}
+
+html.dark-theme .export-btn.secondary,
+body.dark-theme .export-btn.secondary {
+  background-color: transparent !important;
+  color: var(--text-main) !important;
+  border: 1px solid var(--border-strong) !important;
+}
+
+html.dark-theme .export-btn.secondary:hover,
+body.dark-theme .export-btn.secondary:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.dark-theme .danger-btn,
+body.dark-theme .danger-btn {
+  color: #f87171 !important;
+  border-color: rgba(248, 113, 113, 0.4) !important;
+}
+
+html.dark-theme .danger-btn:hover,
+body.dark-theme .danger-btn:hover {
+  background-color: rgba(248, 113, 113, 0.12) !important;
+}
+
+/* ===== ВЫПАДАЮЩЕЕ МЕНЮ ===== */
+html.dark-theme .dropdown-menu,
+body.dark-theme .dropdown-menu {
+  background-color: var(--bg-elevated) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55) !important;
+}
+
+html.dark-theme .dropdown-item,
+body.dark-theme .dropdown-item {
+  color: var(--text-main) !important;
+}
+
+html.dark-theme .dropdown-item:hover,
+body.dark-theme .dropdown-item:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.dark-theme .dropdown-item.delete-item,
+body.dark-theme .dropdown-item.delete-item {
+  color: #f87171 !important;
+}
+
+/* ===== СТАТУСЫ КНИГ ===== */
+html.dark-theme .status-badge.my-status,
+body.dark-theme .status-badge.my-status {
+  background-color: rgba(52, 211, 153, 0.16) !important;
+  color: #34d399 !important;
+}
+
+html.dark-theme .status-badge.given-status,
+body.dark-theme .status-badge.given-status {
+  background-color: rgba(251, 191, 36, 0.16) !important;
+  color: #fbbf24 !important;
+}
+
+html.dark-theme .status-badge.taken-status,
+body.dark-theme .status-badge.taken-status {
+  background-color: rgba(129, 140, 248, 0.18) !important;
+  color: #818cf8 !important;
+}
+
+/* ===== ПЕРЕКЛЮЧАТЕЛИ ===== */
+html.dark-theme .toggle-switch .slider,
+body.dark-theme .toggle-switch .slider {
+  background-color: #374151 !important;
+}
+
+html.dark-theme .toggle-switch input:checked + .slider,
+body.dark-theme .toggle-switch input:checked + .slider {
+  background-color: var(--accent) !important;
+}
+
+/* ===== МОДАЛКА «ОТДАТЬ КНИГУ» ===== */
+html.dark-theme .give-modal-card,
+body.dark-theme .give-modal-card {
+  background-color: var(--bg-card) !important;
+  color: var(--text-main) !important;
+  border: 1px solid var(--border-subtle) !important;
+}
+
+html.dark-theme .give-modal-header,
+body.dark-theme .give-modal-header,
+html.dark-theme .give-modal-footer,
+body.dark-theme .give-modal-footer {
+  border-color: var(--border-subtle) !important;
+}
+
+html.dark-theme .give-select,
+body.dark-theme .give-select,
+html.dark-theme .give-input,
+body.dark-theme .give-input {
+  background-color: var(--bg-input) !important;
+  color: var(--text-main) !important;
+  border-color: var(--border-strong) !important;
+}
+
+html.dark-theme .give-users-list,
+body.dark-theme .give-users-list {
+  background-color: var(--bg-input) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+html.dark-theme .give-user-item:hover,
+body.dark-theme .give-user-item:hover {
+  background-color: rgba(99, 102, 241, 0.14) !important;
+}
+
+html.dark-theme .give-btn-cancel,
+body.dark-theme .give-btn-cancel {
+  color: var(--text-main) !important;
+  border-color: var(--border-strong) !important;
+}
+
+/* ===== СКРОЛЛБАР ===== */
+html.dark-theme ::-webkit-scrollbar,
+body.dark-theme ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+html.dark-theme ::-webkit-scrollbar-track,
+body.dark-theme ::-webkit-scrollbar-track {
+  background: var(--bg-main);
+}
+
+html.dark-theme ::-webkit-scrollbar-thumb,
+body.dark-theme ::-webkit-scrollbar-thumb {
+  background: #2e3446;
+  border-radius: 999px;
+  border: 2px solid var(--bg-main);
+}
+
+html.dark-theme ::-webkit-scrollbar-thumb:hover,
+body.dark-theme ::-webkit-scrollbar-thumb:hover {
+  background: #3f4760;
+}

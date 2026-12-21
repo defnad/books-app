@@ -142,3 +142,18 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.checkbox-group {
+  margin: 12px 0;
+}
+.checkbox-group label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 15px;
+}
+.checkbox-group input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #4a6cf7; /* цвет галочки */
+}

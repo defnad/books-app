@@ -4,13 +4,22 @@ import { useCookies } from 'react-cookie';
 import { useUser } from '../../context/UserContext';
 import './LoginPage.css';
 
+const API_BASE = 'https://books-solaris.sherstde.ru/api';
+
 const Login = () => {
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
-  const [cookies, setCookie, removeCookie] = useCookies(['sessionId', 'userId', 'isAuth', 'userEmail', 'userName']);
+  const [cookies, setCookie, removeCookie] = useCookies([
+    'sessionId',
+    'userId',
+    'isAuth',
+    'userEmail',
+    'userName',
+    'userUsername',
+  ]);
   const { updateUser } = useUser();
 
   const handleChange = (e) => {
@@ -24,22 +33,22 @@ const Login = () => {
     setError('');
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/login`, {
+      const response = await fetch(`${API_BASE}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
       });
 
       let data;
-      const contentType = response.headers.get("content-type");
+      const contentType = response.headers.get('content-type');
 
-      if (contentType && contentType.includes("application/json")) {
+      if (contentType && contentType.includes('application/json')) {
         data = await response.json();
         if (!response.ok) {
           throw new Error(data.message || `Ошибка сервера: ${response.status}`);
         }
       } else {
-        const textError = await response.text();
+        await response.text();
         throw new Error(`Сервер вернул HTML с ошибкой ${response.status}.`);
       }
 
@@ -48,6 +57,7 @@ const Login = () => {
       removeCookie('isAuth', { path: '/' });
       removeCookie('userEmail', { path: '/' });
       removeCookie('userName', { path: '/' });
+      removeCookie('userUsername', { path: '/' });
 
       if (data.session_id) {
         setCookie('sessionId', data.session_id, { path: '/', maxAge: 86400 });
@@ -55,13 +65,24 @@ const Login = () => {
         setCookie('isAuth', 'true', { path: '/', maxAge: 86400 });
         setCookie('userEmail', formData.email, { path: '/', maxAge: 86400 });
 
-        const userName = data.user_name || cookies.userName || formData.email.split('@')[0];
+        const userName =
+          data.user_name || cookies.userName || formData.email.split('@')[0];
+        const userUsername =
+          data.username || data.user_username || data.login || '';
+
         setCookie('userName', userName, { path: '/', maxAge: 86400 });
-        updateUser({ name: userName, email: formData.email });
+        if (userUsername) {
+          setCookie('userUsername', userUsername, { path: '/', maxAge: 86400 });
+        }
+
+        updateUser({
+          name: userName,
+          email: formData.email,
+          username: userUsername,
+        });
       }
 
       navigate('/');
-
     } catch (err) {
       setError(err.message);
     } finally {
@@ -73,22 +94,45 @@ const Login = () => {
     <div className="registration-container">
       <form className="registration-form" onSubmit={handleSubmit}>
         <h2>Вход</h2>
-        {error && <p style={{ color: 'red', textAlign: 'center', marginBottom: '10px' }}>{error}</p>}
+        {error && (
+          <p style={{ color: 'red', textAlign: 'center', marginBottom: '10px' }}>
+            {error}
+          </p>
+        )}
 
         <div className="input-group">
           <label htmlFor="email">Электронная почта</label>
-          <input type="email" id="email" name="email" placeholder="example@mail.com" required value={formData.email} onChange={handleChange} />
+          <input
+            type="email"
+            id="email"
+            name="email"
+            placeholder="example@mail.com"
+            required
+            value={formData.email}
+            onChange={handleChange}
+          />
         </div>
+
         <div className="input-group">
           <label htmlFor="password">Пароль</label>
-          <input type="password" id="password" name="password" placeholder="Введите пароль" required value={formData.password} onChange={handleChange} />
+          <input
+            type="password"
+            id="password"
+            name="password"
+            placeholder="Введите пароль"
+            required
+            value={formData.password}
+            onChange={handleChange}
+          />
         </div>
 
         <button type="submit" className="submit-btn" disabled={loading}>
           {loading ? 'Вход...' : 'Войти'}
         </button>
-        
-        <p className="login-link">Нет аккаунта? <Link to="/register">Зарегестрироваться</Link></p>
+
+        <p className="login-link">
+          Нет аккаунта? <Link to="/register">Зарегистрироваться</Link>
+        </p>
       </form>
     </div>
   );

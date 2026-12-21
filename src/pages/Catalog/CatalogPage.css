@@ -438,3 +438,27 @@
 .delete-confirm-btn.confirm:hover {
   background-color: #dc2626;
 }
+.recommendations-placeholder {
+  padding: 40px 20px;
+  text-align: center;
+  background: #f9f9f9;
+  border-radius: 12px;
+  margin-top: 20px;
+}
+.recommendations-placeholder h2 {
+  font-size: 24px;
+  color: #333;
+}
+.recommendations-placeholder p {
+  font-size: 16px;
+  color: #666;
+}
+.empty-recommendations {
+  padding: 60px 20px;
+  text-align: center;
+  color: #666;
+}
+.empty-recommendations p {
+  font-size: 18px;
+  margin: 8px 0;
+}

@@ -5,7 +5,7 @@ export function BookPickerModal({ books = [], mode = 'given', onSelect, onClose 
   const [personName, setPersonName] = useState('');
   const [returnDate, setReturnDate] = useState('');
 
-  // Заглушка для даты (сегодняшнее число)
+
   const todayStr = new Date().toISOString().split('T')[0];
 
   const isGiven = mode === 'given'; // true - отдаем свою книгу, false - берем чужую

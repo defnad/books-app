@@ -6,7 +6,6 @@ import './AddBookPage.css';
 export function AddBookPage({ onAddBook }) {
   const navigate = useNavigate();
 
-  // Состояния для всех полей в том же порядке
   const [cover, setCover] = useState('');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -15,8 +14,8 @@ export function AddBookPage({ onAddBook }) {
   const [language, setLanguage] = useState('');
   const [pages, setPages] = useState('');
   const [description, setDescription] = useState('');
+  const [isRecommended, setIsRecommended] = useState(false); // чекбокс
 
-  // Валидация: обязательно только название книги
   const isFormValid = title.trim() !== '';
 
   const handleSubmit = (e) => {
@@ -32,11 +31,14 @@ export function AddBookPage({ onAddBook }) {
       language: language.trim(),
       pages: pages.trim(),
       description: description.trim(),
+      isRecommended: isRecommended, // отправляем с большой буквы
     };
+
+  
 
     onAddBook(newBook);
 
-    // Сброс всех состояний
+    // Сброс
     setCover('');
     setTitle('');
     setAuthor('');
@@ -45,6 +47,7 @@ export function AddBookPage({ onAddBook }) {
     setLanguage('');
     setPages('');
     setDescription('');
+    setIsRecommended(false);
 
     navigate('/');
   };
@@ -60,8 +63,7 @@ export function AddBookPage({ onAddBook }) {
         <h2>Добавление книги</h2>
 
         <form className="bookForm" onSubmit={handleSubmit}>
-
-          {/* 1. Название книги (Обязательное) */}
+          {/* Название */}
           <div className="formGroup">
             <label htmlFor="title">Название вашей книги *</label>
             <input
@@ -76,7 +78,7 @@ export function AddBookPage({ onAddBook }) {
             />
           </div>
 
-          {/* 2. Автор */}
+          {/* Автор */}
           <div className="formGroup">
             <label htmlFor="author">Автор</label>
             <input
@@ -89,7 +91,7 @@ export function AddBookPage({ onAddBook }) {
             />
           </div>
 
-          {/* 3. Ссылка на обложку (URL) */}
+          {/* Обложка */}
           <div className="formGroup">
             <label htmlFor="cover">Ссылка на обложку (URL)</label>
             <input
@@ -102,7 +104,7 @@ export function AddBookPage({ onAddBook }) {
             />
           </div>
 
-          {/* 4. Год издания и 5. Жанр (в один ряд) */}
+          {/* Год и жанр */}
           <div style={{ display: 'flex', gap: '1rem' }}>
             <div className="formGroup" style={{ flex: 1 }}>
               <label htmlFor="year">Год издания</label>
@@ -115,7 +117,6 @@ export function AddBookPage({ onAddBook }) {
                 className="inputField"
               />
             </div>
-
             <div className="formGroup" style={{ flex: 1 }}>
               <label htmlFor="genre">Жанр</label>
               <input
@@ -129,7 +130,7 @@ export function AddBookPage({ onAddBook }) {
             </div>
           </div>
 
-          {/* 6. Язык и 7. Количество страниц (в один ряд) */}
+          {/* Язык и страницы */}
           <div style={{ display: 'flex', gap: '1rem' }}>
             <div className="formGroup" style={{ flex: 1 }}>
               <label htmlFor="language">Язык</label>
@@ -142,7 +143,6 @@ export function AddBookPage({ onAddBook }) {
                 className="inputField"
               />
             </div>
-
             <div className="formGroup" style={{ flex: 1 }}>
               <label htmlFor="pages">Количество страниц</label>
               <input
@@ -156,7 +156,7 @@ export function AddBookPage({ onAddBook }) {
             </div>
           </div>
 
-          {/* 8. Описание */}
+          {/* Описание */}
           <div className="formGroup">
             <label htmlFor="description">Описание</label>
             <textarea
@@ -169,11 +169,20 @@ export function AddBookPage({ onAddBook }) {
             />
           </div>
 
-          <button
-            type="submit"
-            className="submitBtn"
-            disabled={!isFormValid}
-          >
+          {/* ⭐ Чекбокс */}
+          <div className="formGroup checkbox-group">
+            <label htmlFor="isRecommended">
+              <input
+                type="checkbox"
+                id="isRecommended"
+                checked={isRecommended}
+                onChange={(e) => setIsRecommended(e.target.checked)}
+              />
+              Добавить книгу в рекомендации
+            </label>
+          </div>
+
+          <button type="submit" className="submitBtn" disabled={!isFormValid}>
             Добавить книгу
           </button>
         </form>

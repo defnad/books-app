@@ -14,12 +14,14 @@ import { AddBookPage } from './pages/AddBook/AddBookPage';
 import LoginPage from './pages/Login/LoginPage';
 import RegisterPage from './pages/Register/RegisterPage';
 import { EditBookPage } from './pages/EditBookPage/EditBookPage';
+import { UserProfilePage } from './pages/UserProfilePage';
 
 function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [cookies] = useCookies(['userId']);
 
-  const { books, handleAddBook, handleDeleteBook, handleUpdateBook } = useBooks(cookies.userId);
+  const { books, handleAddBook, handleDeleteBook, handleUpdateBook } =
+    useBooks(cookies.userId);
 
   return (
     <Routes>
@@ -27,17 +29,61 @@ function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
 
-      {/* Защищенные маршруты приложения */}
-      <Route element={<ProtectedRoute searchQuery={searchQuery} setSearchQuery={setSearchQuery} />}>
-        <Route path="/" element={<CatalogPage books={books} onDeleteBook={handleDeleteBook} onUpdateBook={handleUpdateBook} searchQuery={searchQuery}/>} />
-        <Route path="/book/:id" element={<BookPage books={books} onUpdateBook={handleUpdateBook} />} />
-        
-        {/* Передали books для экспорта файлов */}
+      {/* Защищённые маршруты */}
+      <Route
+        element={
+          <ProtectedRoute
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+          />
+        }
+      >
+        <Route
+          path="/"
+          element={
+            <CatalogPage
+              books={books}
+              onDeleteBook={handleDeleteBook}
+              onUpdateBook={handleUpdateBook}
+              searchQuery={searchQuery}
+            />
+          }
+        />
+        <Route
+          path="/book/:id"
+          element={
+            <BookPage books={books} onUpdateBook={handleUpdateBook} />
+          }
+        />
         <Route path="/settings" element={<SettingsPage books={books} />} />
-        
-        <Route path="/addbook" element={<AddBookPage onAddBook={handleAddBook} />} />
-        <Route path="/edit/:id" element={<EditBookPage books={books} onUpdateBook={handleUpdateBook} />} />
-        <Route path="/profile" element={<ProfilePage books={books} onUpdateBook={handleUpdateBook} />} />
+        <Route
+          path="/addbook"
+          element={<AddBookPage onAddBook={handleAddBook} />}
+        />
+        <Route
+          path="/edit/:id"
+          element={
+            <EditBookPage
+              books={books}
+              onUpdateBook={handleUpdateBook}
+            />
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <ProfilePage
+              books={books}
+              onUpdateBook={handleUpdateBook}
+            />
+          }
+        />
+
+        {/* Передаём books в профиль пользователя */}
+        <Route
+          path="/user/:id"
+          element={<UserProfilePage books={books} />}
+        />
       </Route>
     </Routes>
   );
