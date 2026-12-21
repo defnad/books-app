@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import {
@@ -10,7 +10,9 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
-const API_PREFIXES = ['https://books-solaris.sherstde.ru/api'];
+const API_BASE = import.meta.env.DEV
+  ? '/api'
+  : 'https://books-solaris.sherstde.ru/api';
 
 const getHandle = (user) => {
   const raw = String(
@@ -20,15 +22,12 @@ const getHandle = (user) => {
   return raw.startsWith('@') ? raw : `@${raw}`;
 };
 
-const getDisplayName = (user) => {
-  return (
-    user?.name ||
-    user?.user_name ||
-    user?.username ||
-    user?.login ||
-    'Пользователь'
-  );
-};
+const getDisplayName = (user) =>
+  user?.name ||
+  user?.user_name ||
+  user?.username ||
+  user?.login ||
+  'Пользователь';
 
 const getInitial = (user) => {
   const raw = String(getDisplayName(user) || user?.email || '?')
@@ -39,22 +38,22 @@ const getInitial = (user) => {
 
 const getUserId = (u) => u?.id ?? u?.user_id ?? u?.userId;
 
-const getBookOwnerId = (b) => {
-  if (!b || typeof b !== 'object') return null;
-  const direct =
-    b.owner_id ??
-    b.ownerId ??
-    b.user_id ??
-    b.userId ??
-    b.id_user ??
-    b.idUser ??
-    b.owner ??
-    b.user ??
-    b.created_by ??
-    b.author_id;
-  if (typeof direct === 'number' || typeof direct === 'string') return direct;
-  if (direct && typeof direct === 'object') return direct.id ?? direct.user_id;
-  return b.user?.id ?? b.owner?.id ?? null;
+const formatDate = (iso) => {
+  if (!iso) return '';
+  const parts = String(iso).split('-');
+  if (parts.length === 3) return `${parts[2]}.${parts[1]}.${parts[0]}`;
+  return iso;
+};
+
+const readLocalBooks = (uid) => {
+  if (!uid && uid !== 0) return [];
+  try {
+    const raw = localStorage.getItem(`books_${uid}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 };
 
 const extractList = (data) => {
@@ -78,165 +77,86 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
   const [cookies] = useCookies(['sessionId', 'userId']);
   const sessionId = cookies.sessionId;
   const currentUserId = cookies.userId;
-
   const isSelf = String(id) === String(currentUserId);
 
   const [userInfo, setUserInfo] = useState(location.state?.user || null);
-  const [fetchedBooks, setFetchedBooks] = useState([]);
+  const [localBooks, setLocalBooks] = useState(() => readLocalBooks(id));
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [activeFilter, setActiveFilter] = useState('all');
 
-  const loadProfile = async () => {
+  const loadProfile = useCallback(async () => {
     setLoading(true);
-    setError('');
+    setLocalBooks(readLocalBooks(id));
 
     const headers = sessionId ? { SessionID: sessionId } : {};
 
     try {
       let foundUser = location.state?.user || null;
 
-      for (const prefix of API_PREFIXES) {
-        if (foundUser) break;
-
-        const userUrls = [
-          `${prefix}/users`,
-          `${prefix}/users/${id}`,
-          `${prefix}/user/${id}`,
-        ];
-
-        for (const url of userUrls) {
-          try {
-            const res = await fetch(url, { headers });
-            if (!res.ok) continue;
-            const data = await res.json();
-
-            if (Array.isArray(data) || Array.isArray(data.users)) {
-              const list = extractList(data);
-              const match = list.find((u) => String(getUserId(u)) === String(id));
-              if (match) {
-                foundUser = match;
-                break;
-              }
-            } else if (data && typeof data === 'object') {
-              const candidate = data.user || data;
-              if (
-                String(getUserId(candidate)) === String(id) ||
-                !getUserId(candidate)
-              ) {
-                foundUser = candidate;
-                break;
-              }
-            }
-          } catch {
-            // пробуем дальше
-          }
-        }
-      }
-
-      let loadedBooks = [];
-
-      if (Array.isArray(foundUser?.books) && foundUser.books.length > 0) {
-        loadedBooks = foundUser.books;
-      }
-
-      if (loadedBooks.length === 0 && isSelf && ownBooksFromContext.length > 0) {
-        loadedBooks = ownBooksFromContext;
-      }
-
-      const tryFetchList = async (url, hdrs) => {
+      if (!foundUser) {
         try {
-          const res = await fetch(url, { headers: hdrs });
-          if (!res.ok) return null;
-          const data = await res.json();
-          const list = extractList(data);
-          return Array.isArray(list) ? list : null;
+          const res = await fetch(`${API_BASE}/users`, { headers });
+          if (res.ok) {
+            const data = await res.json();
+            const list = extractList(data);
+            foundUser =
+              list.find((u) => String(getUserId(u)) === String(id)) || null;
+          }
         } catch {
-          return null;
+          // ignore
         }
-      };
-
-      if (loadedBooks.length === 0) {
-        outer: for (const prefix of API_PREFIXES) {
-          const userSpecificUrls = [
-            `${prefix}/books/${id}`,
-            `${prefix}/books/user/${id}`,
-            `${prefix}/users/${id}/books`,
-            `${prefix}/user/${id}/books`,
-            `${prefix}/books?user_id=${id}`,
-            `${prefix}/books?userId=${id}`,
-            `${prefix}/books?owner_id=${id}`,
-            `${prefix}/books?ownerId=${id}`,
-            `${prefix}/books?owner=${id}`,
-            `${prefix}/books?user=${id}`,
-          ];
-
-          for (const url of userSpecificUrls) {
-            const attempts = [await tryFetchList(url, headers)];
-            if (!sessionId) attempts.push(await tryFetchList(url, {}));
-
-            for (const list of attempts) {
-              if (list && list.length > 0) {
-                loadedBooks = list;
-                break outer;
-              }
-            }
-          }
-
-          const globalUrls = [
-            `${prefix}/books`,
-            `${prefix}/books/`,
-            `${prefix}/all_books`,
-            `${prefix}/library`,
-          ];
-
-          for (const url of globalUrls) {
-            const attempts = [
-              await tryFetchList(url, headers),
-              await tryFetchList(url, {}),
-            ];
-
-            for (const list of attempts) {
-              if (!list || list.length === 0) continue;
-
-              if (isSelf) {
-                loadedBooks = list;
-                break outer;
-              }
-
-              const matched = list.filter(
-                (b) => String(getBookOwnerId(b)) === String(id)
-              );
-              if (matched.length > 0) {
-                loadedBooks = matched;
-                break outer;
-              }
-            }
-          }
-        }
-      }
-
-      if (loadedBooks.length === 0 && isSelf && ownBooksFromContext.length > 0) {
-        loadedBooks = ownBooksFromContext;
       }
 
       setUserInfo(foundUser);
-      setFetchedBooks(loadedBooks);
-    } catch (err) {
-      setError(err.message || 'Ошибка загрузки профиля');
     } finally {
       setLoading(false);
     }
-  };
+  }, [id, sessionId, location.state]);
 
   useEffect(() => {
     loadProfile();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, sessionId]);
+  }, [loadProfile]);
 
-  const booksToShow =
-    isSelf && ownBooksFromContext.length > 0
-      ? ownBooksFromContext
-      : fetchedBooks;
+  // Живое обновление при отдаче/возврате книг или смене вкладки
+  useEffect(() => {
+    const refreshLocal = () => setLocalBooks(readLocalBooks(id));
+
+    const handleBooksUpdated = (e) => {
+      if (
+        e?.detail?.userId &&
+        String(e.detail.userId) !== String(id)
+      ) {
+        return;
+      }
+      refreshLocal();
+    };
+
+    window.addEventListener('focus', refreshLocal);
+    window.addEventListener('storage', refreshLocal);
+    window.addEventListener('books-updated', handleBooksUpdated);
+
+    return () => {
+      window.removeEventListener('focus', refreshLocal);
+      window.removeEventListener('storage', refreshLocal);
+      window.removeEventListener('books-updated', handleBooksUpdated);
+    };
+  }, [id]);
+
+  const sourceBooks = useMemo(() => {
+    if (isSelf) {
+      return Array.isArray(ownBooksFromContext) ? ownBooksFromContext : [];
+    }
+    return localBooks;
+  }, [isSelf, ownBooksFromContext, localBooks]);
+
+  const filteredBooks = useMemo(() => {
+    return sourceBooks.filter((book) => {
+      if (activeFilter === 'shelf') return !book.is_taken && !book.is_borrowed;
+      if (activeFilter === 'given') return Boolean(book.is_taken);
+      if (activeFilter === 'borrowed') return Boolean(book.is_borrowed);
+      return true;
+    });
+  }, [sourceBooks, activeFilter]);
 
   const statusOf = (book) => {
     if (book.is_taken) return { text: 'Отдана', cls: 'up-badge-given' };
@@ -244,320 +164,295 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
     return { text: 'На полке', cls: 'up-badge-shelf' };
   };
 
-  const renderCover = (book) => {
-    const src = book.cover || book.image || book.cover_url || book.img;
-    if (src) {
-      return <img src={src} alt={book.title} className="up-book-cover" />;
-    }
-    return (
-      <div className="up-book-cover up-cover-placeholder">
-        <BookOpen size={34} />
-      </div>
-    );
-  };
-
   return (
-    <div className="up-page">
-      <style>{`
-        .up-page {
-          max-width: 1100px;
-          margin: 0 auto;
-          padding: 20px 16px 48px;
-          color: #1f2937;
-        }
-        body.dark-theme .up-page,
-        html.dark-theme .up-page {
-          color: #f3f4f6;
-        }
-        .up-topbar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          margin-bottom: 18px;
-        }
-        .up-back-btn {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 9px 16px;
-          border-radius: 10px;
-          border: 1px solid rgba(128,128,128,0.3);
-          background: transparent;
-          color: inherit;
-          font-weight: 600;
-          cursor: pointer;
-        }
-        .up-back-btn:hover {
-          background: rgba(128,128,128,0.12);
-        }
-        .up-hero {
-          border-radius: 20px;
-          background: #ffffff;
-          border: 1px solid rgba(128,128,128,0.15);
-          box-shadow: 0 10px 30px rgba(0,0,0,0.08);
-          padding: 24px;
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 20px;
-          margin-bottom: 24px;
-        }
-        body.dark-theme .up-hero,
-        html.dark-theme .up-hero {
-          background: #181c26;
-          border-color: rgba(255,255,255,0.08);
-          box-shadow: 0 10px 30px rgba(0,0,0,0.4);
-        }
-        .up-avatar {
-          width: 96px;
-          height: 96px;
-          border-radius: 50%;
-          background: linear-gradient(135deg, #6366f1, #8b5cf6);
-          color: #fff;
-          font-size: 36px;
-          font-weight: 800;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          overflow: hidden;
-          flex-shrink: 0;
-          box-shadow: 0 6px 18px rgba(0,0,0,0.18);
-        }
-        .up-avatar img {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-        .up-main-info {
-          flex: 1;
-          min-width: 220px;
-        }
-        .up-name {
-          margin: 0 0 8px;
-          font-size: 26px;
-          font-weight: 800;
-        }
-        .up-meta {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 14px;
-          font-size: 14px;
-          opacity: 0.85;
-        }
-        .up-meta-item {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-        }
-        .up-section {
-          background: #ffffff;
-          border-radius: 20px;
-          padding: 20px 22px 24px;
-          border: 1px solid rgba(128,128,128,0.15);
-          box-shadow: 0 8px 24px rgba(0,0,0,0.06);
-        }
-        body.dark-theme .up-section,
-        html.dark-theme .up-section {
-          background: #181c26;
-          border-color: rgba(255,255,255,0.08);
-          box-shadow: 0 8px 24px rgba(0,0,0,0.35);
-        }
-        .up-section-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          margin-bottom: 16px;
-        }
-        .up-section-title {
-          margin: 0;
-          font-size: 19px;
-          font-weight: 700;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-        }
-        .up-books-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-          gap: 18px;
-        }
-        .up-book-card {
-          border-radius: 16px;
-          background: rgba(128,128,128,0.07);
-          padding: 12px;
-          border: 1px solid rgba(128,128,128,0.15);
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-        }
-        body.dark-theme .up-book-card,
-        html.dark-theme .up-book-card {
-          background: #222736;
-          border-color: rgba(255, 255, 255, 0.08);
-        }
-        .up-book-cover {
-          width: 100%;
-          height: 210px;
-          object-fit: cover;
-          border-radius: 10px;
-          background: rgba(128,128,128,0.15);
-          display: block;
-        }
-        body.dark-theme .up-book-cover,
-        html.dark-theme .up-book-cover {
-          background: rgba(255, 255, 255, 0.06);
-        }
-        .up-cover-placeholder {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          opacity: 0.6;
-        }
-        .up-book-title {
-          margin: 0;
-          font-size: 15px;
-          font-weight: 700;
-          line-height: 1.3;
-        }
-        .up-book-author {
-          margin: 0;
-          font-size: 13px;
-          opacity: 0.75;
-        }
-        .up-badge {
-          align-self: flex-start;
-          font-size: 11px;
-          font-weight: 700;
-          padding: 3px 9px;
-          border-radius: 999px;
-        }
-        .up-badge-shelf {
-          background: rgba(34,197,94,0.16);
-          color: #16a34a;
-        }
-        body.dark-theme .up-badge-shelf,
-        html.dark-theme .up-badge-shelf {
-          background: rgba(52, 211, 153, 0.16);
-          color: #34d399;
-        }
-        .up-badge-given {
-          background: rgba(245,158,11,0.18);
-          color: #d97706;
-        }
-        body.dark-theme .up-badge-given,
-        html.dark-theme .up-badge-given {
-          background: rgba(251, 191, 36, 0.16);
-          color: #fbbf24;
-        }
-        .up-badge-taken {
-          background: rgba(99,102,241,0.18);
-          color: #6366f1;
-        }
-        body.dark-theme .up-badge-taken,
-        html.dark-theme .up-badge-taken {
-          background: rgba(129, 140, 248, 0.18);
-          color: #818cf8;
-        }
-        .up-empty {
-          text-align: center;
-          padding: 36px 16px;
-          opacity: 0.75;
-        }
-      `}</style>
-
-      <div className="up-topbar">
+    <div style={{ maxWidth: 1100, margin: '0 auto', padding: '20px 16px 48px' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          marginBottom: 18,
+        }}
+      >
         <button
           type="button"
-          className="up-back-btn"
           onClick={() => navigate(-1)}
+          style={{
+            padding: '9px 16px',
+            borderRadius: 10,
+            border: '1px solid #ccc',
+            background: 'transparent',
+            cursor: 'pointer',
+          }}
         >
-          <ArrowLeft size={18} /> Назад
+          <ArrowLeft
+            size={18}
+            style={{ verticalAlign: 'middle', marginRight: 6 }}
+          />{' '}
+          Назад
         </button>
-
         <button
           type="button"
-          className="up-back-btn"
           onClick={loadProfile}
           disabled={loading}
+          style={{
+            padding: '9px 16px',
+            borderRadius: 10,
+            border: '1px solid #ccc',
+            background: 'transparent',
+            cursor: 'pointer',
+          }}
         >
-          <RefreshCw size={16} /> {loading ? 'Загрузка...' : 'Обновить'}
+          <RefreshCw
+            size={16}
+            style={{ verticalAlign: 'middle', marginRight: 6 }}
+          />{' '}
+          {loading ? 'Загрузка...' : 'Обновить'}
         </button>
       </div>
 
-      <div className="up-hero">
-        <div className="up-avatar">
+      <div
+        style={{
+          display: 'flex',
+          gap: 20,
+          alignItems: 'center',
+          padding: 24,
+          borderRadius: 20,
+          background: 'var(--bg-card, #fff)',
+          border: '1px solid rgba(128,128,128,0.2)',
+          marginBottom: 24,
+        }}
+      >
+        <div
+          style={{
+            width: 96,
+            height: 96,
+            borderRadius: '50%',
+            background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+            color: '#fff',
+            fontSize: 36,
+            fontWeight: 800,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            flexShrink: 0,
+          }}
+        >
           {userInfo?.avatar ? (
-            <img src={userInfo.avatar} alt={getDisplayName(userInfo)} />
+            <img
+              src={userInfo.avatar}
+              alt="avatar"
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
           ) : (
             getInitial(userInfo)
           )}
         </div>
-
-        <div className="up-main-info">
-          <h1 className="up-name">{getDisplayName(userInfo)}</h1>
-          <div className="up-meta">
-            <span className="up-meta-item">{getHandle(userInfo)}</span>
-
+        <div style={{ flex: 1 }}>
+          <h1 style={{ margin: '0 0 8px', fontSize: 26, fontWeight: 800 }}>
+            {getDisplayName(userInfo)}
+          </h1>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 14,
+              fontSize: 14,
+              opacity: 0.85,
+            }}
+          >
+            <span>{getHandle(userInfo)}</span>
             {userInfo?.email && (
-              <span className="up-meta-item">
-                <Mail size={15} />
+              <span>
+                <Mail size={15} style={{ verticalAlign: 'middle' }} />{' '}
                 {userInfo.email}
               </span>
             )}
-
-            <span className="up-meta-item">
-              <UserIcon size={15} />
-              ID: {getUserId(userInfo) ?? id}
+            <span>
+              <UserIcon size={15} style={{ verticalAlign: 'middle' }} /> ID:{' '}
+              {getUserId(userInfo) ?? id}
             </span>
           </div>
         </div>
       </div>
 
-      <div className="up-section">
-        <div className="up-section-header">
-          <h2 className="up-section-title">
-            <Library size={20} />
-            Книги пользователя
-            <span style={{ fontSize: '13px', fontWeight: 600, opacity: 0.65 }}>
-              ({booksToShow.length})
-            </span>
+      <div
+        style={{
+          padding: 24,
+          borderRadius: 20,
+          background: 'var(--bg-card, #fff)',
+          border: '1px solid rgba(128,128,128,0.2)',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+            marginBottom: 16,
+          }}
+        >
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 19,
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <Library size={20} /> Книги пользователя ({filteredBooks.length})
           </h2>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {[
+              { key: 'all', label: 'Все' },
+              { key: 'shelf', label: 'На полке' },
+              { key: 'given', label: 'Отдано' },
+              { key: 'borrowed', label: 'Взято' },
+            ].map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setActiveFilter(f.key)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  border: '1px solid rgba(128,128,128,0.25)',
+                  background:
+                    activeFilter === f.key ? '#6366f1' : 'transparent',
+                  color: activeFilter === f.key ? '#fff' : 'inherit',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: 13,
+                }}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {loading && booksToShow.length === 0 && (
-          <div className="up-empty">
-            <p>Загружаем профиль и книги...</p>
-          </div>
-        )}
-
-        {!loading && error && (
-          <div className="up-empty" style={{ color: '#ef4444' }}>
-            <p>{error}</p>
-          </div>
-        )}
-
-        {!loading && !error && booksToShow.length === 0 && (
-          <div className="up-empty">
-            <p style={{ margin: 0 }}>У этого пользователя пока нет книг.</p>
-          </div>
-        )}
-
-        {booksToShow.length > 0 && (
-          <div className="up-books-grid">
-            {booksToShow.map((book) => {
+        {loading && sourceBooks.length === 0 ? (
+          <p style={{ textAlign: 'center', padding: 36, opacity: 0.75 }}>
+            Загружаем профиль и книги...
+          </p>
+        ) : filteredBooks.length === 0 ? (
+          <p style={{ textAlign: 'center', padding: 36, opacity: 0.75 }}>
+            {sourceBooks.length === 0
+              ? 'У этого пользователя пока нет книг.'
+              : 'В этой категории нет книг.'}
+          </p>
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+              gap: 18,
+            }}
+          >
+            {filteredBooks.map((book) => {
               const st = statusOf(book);
+              const cover = book.cover || book.image;
+              const recipient =
+                book.given_to_username ||
+                book.given_to_name ||
+                book.given_to_email ||
+                '';
+              const giver =
+                book.borrowed_from_username || book.borrowed_from_name || '';
+
               return (
-                <div key={book.id} className="up-book-card">
-                  {renderCover(book)}
-                  <h3 className="up-book-title">
-                    {book.title || book.name || 'Без названия'}
-                  </h3>
-                  {book.author && (
-                    <p className="up-book-author">{book.author}</p>
+                <div
+                  key={book.id}
+                  style={{
+                    padding: 12,
+                    borderRadius: 16,
+                    background: 'rgba(128,128,128,0.07)',
+                    border: '1px solid rgba(128,128,128,0.15)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  {cover ? (
+                    <img
+                      src={cover}
+                      alt={book.title}
+                      style={{
+                        width: '100%',
+                        height: 210,
+                        objectFit: 'cover',
+                        borderRadius: 10,
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: '100%',
+                        height: 210,
+                        borderRadius: 10,
+                        background: 'rgba(128,128,128,0.15)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <BookOpen size={34} />
+                    </div>
                   )}
-                  <span className={`up-badge ${st.cls}`}>{st.text}</span>
+
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+                    {book.title || 'Без названия'}
+                  </h3>
+
+                  {book.author && (
+                    <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>
+                      {book.author}
+                    </p>
+                  )}
+
+                  {book.is_taken && recipient && (
+                    <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
+                      Кому: {recipient}
+                    </p>
+                  )}
+
+                  {book.is_borrowed && giver && (
+                    <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
+                      От: {giver}
+                    </p>
+                  )}
+
+                  {(book.is_taken || book.is_borrowed) && book.return_date && (
+                    <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
+                      До: {formatDate(book.return_date)}
+                    </p>
+                  )}
+
+                  <span
+                    style={{
+                      alignSelf: 'flex-start',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '3px 9px',
+                      borderRadius: 999,
+                      background: book.is_taken
+                        ? 'rgba(245,158,11,0.18)'
+                        : book.is_borrowed
+                        ? 'rgba(99,102,241,0.18)'
+                        : 'rgba(34,197,94,0.16)',
+                      color: book.is_taken
+                        ? '#d97706'
+                        : book.is_borrowed
+                        ? '#6366f1'
+                        : '#16a34a',
+                    }}
+                  >
+                    {st.text}
+                  </span>
                 </div>
               );
             })}

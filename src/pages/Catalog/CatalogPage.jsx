@@ -1,13 +1,46 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
-import { MoreVertical, Edit, Trash2, Plus, Search, X, Gift } from 'lucide-react';
+import { MoreVertical, Edit, Trash2, Plus, Search, X, Gift, Calendar } from 'lucide-react';
 import { BookPickerModal } from './BookPickerModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import './CatalogPage.css';
 import './GiveBookModal.css';
 
-const API_URL = 'https://books-solaris.sherstde.ru/api';
+const API_URL = import.meta.env.DEV
+  ? '/api'
+  : 'https://books-solaris.sherstde.ru/api';
+
+const getTodayStr = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const formatDate = (iso) => {
+  if (!iso) return '';
+  const parts = String(iso).split('-');
+  if (parts.length === 3) return `${parts[2]}.${parts[1]}.${parts[0]}`;
+  return iso;
+};
+
+const getUserId = (u) => u?.id ?? u?.user_id ?? u?.userId;
+
+const getUserHandle = (u) => {
+  const raw = String(u?.username || u?.login || u?.name || u?.user_name || '').trim();
+  if (!raw) return '';
+  return raw.startsWith('@') ? raw : `@${raw}`;
+};
+
+const normalizeUsers = (data) => {
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.users)) return data.users;
+  if (data && Array.isArray(data.results)) return data.results;
+  if (data && Array.isArray(data.items)) return data.items;
+  return [];
+};
 
 export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuery = '' }) {
   const navigate = useNavigate();
@@ -15,6 +48,8 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
   const [cookies] = useCookies(['sessionId', 'userId']);
   const sessionId = cookies.sessionId;
   const currentUserId = cookies.userId;
+
+  const todayStr = getTodayStr();
 
   const [activeTab, setActiveTab] = useState('my');
   const [activeMenuId, setActiveMenuId] = useState(null);
@@ -32,37 +67,64 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
   const [giveBookId, setGiveBookId] = useState('');
   const [recipientQuery, setRecipientQuery] = useState('');
   const [selectedRecipient, setSelectedRecipient] = useState(null);
+  const [returnDate, setReturnDate] = useState(todayStr);
+  const [dateError, setDateError] = useState('');
 
   useEffect(() => {
-    if (!sessionId) return;
+    let cancelled = false;
 
     const loadUsers = async () => {
       setUsersLoading(true);
       try {
-        const res = await fetch(`${API_URL}/users`, {
-          headers: { SessionID: sessionId },
-        });
+        const headers = sessionId ? { SessionID: sessionId } : {};
+        let res = await fetch(`${API_URL}/users`, { headers });
+
+        if (!res.ok) {
+          res = await fetch(`${API_URL}/users`);
+        }
+
         if (res.ok) {
           const data = await res.json();
-          const list = Array.isArray(data) ? data : data.users || [];
-          setAllUsers(list);
+          const list = normalizeUsers(data);
+          if (!cancelled) setAllUsers(list);
+        } else {
+          const fallback = [];
+          if (cookies.userId) {
+            fallback.push({
+              id: cookies.userId,
+              name: localStorage.getItem('profileName') || '',
+              username: localStorage.getItem('profileUsername') || '',
+              email: localStorage.getItem('profileEmail') || cookies.userEmail || '',
+            });
+          }
+          if (!cancelled) setAllUsers(fallback);
         }
       } catch {
         // ignore
       } finally {
-        setUsersLoading(false);
+        if (!cancelled) setUsersLoading(false);
       }
     };
 
     loadUsers();
-  }, [sessionId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, cookies.userId, cookies.userEmail]);
 
-  const normalizedUserQuery = userQuery.trim().toLowerCase();
+  const normalizedUserQuery = userQuery.trim().toLowerCase().replace(/^@/, '');
   const foundUsers = normalizedUserQuery
     ? allUsers.filter((u) => {
-        const uname = String(u.name || '').toLowerCase();
+        const uname = String(u.username || u.login || u.name || '')
+          .toLowerCase()
+          .replace(/^@/, '');
+        const realName = String(u.name || '').toLowerCase();
         const uemail = String(u.email || '').toLowerCase();
-        return uname.includes(normalizedUserQuery) || uemail.includes(normalizedUserQuery);
+        return (
+          uname.includes(normalizedUserQuery) ||
+          realName.includes(normalizedUserQuery) ||
+          uemail.includes(normalizedUserQuery)
+        );
       })
     : [];
 
@@ -82,8 +144,13 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
   const query = searchQuery.toLowerCase().trim();
 
   const filteredBooks = books.filter((book) => {
-    if (activeTab === 'given' && !book.is_taken) return false;
-    if (activeTab === 'taken' && !book.is_borrowed) return false;
+    const isTaken = Boolean(book.is_taken);
+    const isBorrowed = Boolean(book.is_borrowed);
+
+    if (activeTab === 'my' && (isTaken || isBorrowed)) return false;
+    if (activeTab === 'given' && !isTaken) return false;
+    if (activeTab === 'taken' && !isBorrowed) return false;
+
     if (query === '') return true;
 
     const title = book.title ? book.title.toLowerCase() : '';
@@ -99,24 +166,30 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
   };
 
   const handleSelectBook = (bookId, extraData = {}) => {
+    const target = books.find((b) => String(b.id) === String(bookId));
+    const realId = target ? target.id : bookId;
+
     if (pickerMode === 'given') {
-      onUpdateBook(bookId, { is_taken: true, is_borrowed: false, ...extraData });
+      onUpdateBook(realId, { is_taken: true, is_borrowed: false, ...extraData });
     }
     if (pickerMode === 'taken') {
-      onUpdateBook(bookId, { is_taken: false, is_borrowed: true, ...extraData });
+      onUpdateBook(realId, { is_taken: false, is_borrowed: true, ...extraData });
     }
     setIsPickerOpen(false);
   };
 
   const openGiveModal = (bookId = '') => {
-    setGiveBookId(bookId);
+    setGiveBookId(bookId ? String(bookId) : '');
     setRecipientQuery('');
     setSelectedRecipient(null);
+    setReturnDate(todayStr);
+    setDateError('');
     setIsGiveModalOpen(true);
   };
 
   const handleGiveSubmit = (e) => {
     e.preventDefault();
+
     if (!giveBookId) {
       alert('Выберите книгу');
       return;
@@ -125,25 +198,46 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
       alert('Выберите получателя (юз или почту)');
       return;
     }
+    if (!returnDate) {
+      setDateError('Укажите дату, до какого числа отдаёте книгу');
+      return;
+    }
+    if (returnDate < todayStr) {
+      setDateError('Нельзя указать прошедшую дату');
+      return;
+    }
+    setDateError('');
 
-    onUpdateBook(giveBookId, {
+    const selectedBook = books.find((b) => String(b.id) === String(giveBookId));
+    const realBookId = selectedBook ? selectedBook.id : giveBookId;
+
+    onUpdateBook(realBookId, {
       is_taken: true,
       is_borrowed: false,
-      given_to_id: selectedRecipient.id,
+      given_to_id: getUserId(selectedRecipient),
+      given_to_username: getUserHandle(selectedRecipient),
       given_to_name: selectedRecipient.name || '',
       given_to_email: selectedRecipient.email || '',
+      return_date: returnDate,
     });
 
     setIsGiveModalOpen(false);
   };
 
-  const filteredRecipients = recipientQuery.trim()
+  const normalizedRecipientQuery = recipientQuery.trim().toLowerCase().replace(/^@/, '');
+  const filteredRecipients = normalizedRecipientQuery
     ? allUsers.filter((u) => {
-        if (String(u.id) === String(currentUserId)) return false;
-        const q = recipientQuery.trim().toLowerCase();
-        const uname = String(u.name || '').toLowerCase();
+        if (String(getUserId(u)) === String(currentUserId)) return false;
+        const uname = String(u.username || u.login || u.name || '')
+          .toLowerCase()
+          .replace(/^@/, '');
+        const realName = String(u.name || '').toLowerCase();
         const uemail = String(u.email || '').toLowerCase();
-        return uname.includes(q) || uemail.includes(q);
+        return (
+          uname.includes(normalizedRecipientQuery) ||
+          realName.includes(normalizedRecipientQuery) ||
+          uemail.includes(normalizedRecipientQuery)
+        );
       })
     : [];
 
@@ -159,8 +253,10 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
       onUpdateBook(bookId, {
         is_taken: false,
         given_to_id: null,
+        given_to_username: '',
         given_to_name: '',
         given_to_email: '',
+        return_date: '',
       });
     }
     if (activeTab === 'taken') onUpdateBook(bookId, { is_borrowed: false });
@@ -206,14 +302,13 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
       statusClass = 'status-badge taken-status';
     }
 
-    const recipientLabel =
-      book.given_to_name || book.given_to_email
-        ? `${book.given_to_name || ''}${
-            book.given_to_name && book.given_to_email
-              ? ' (' + book.given_to_email + ')'
-              : book.given_to_email || ''
-          }`
-        : '';
+    const recipientParts = [];
+    if (book.given_to_username) recipientParts.push(book.given_to_username);
+    if (book.given_to_name && book.given_to_name !== book.given_to_username) {
+      recipientParts.push(book.given_to_name);
+    }
+    if (book.given_to_email) recipientParts.push(`(${book.given_to_email})`);
+    const recipientLabel = recipientParts.join(' ');
 
     return (
       <Link to={`/book/${book.id}`} key={book.id} className="book-card-link">
@@ -232,6 +327,15 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
                 style={{ fontSize: '12px', opacity: 0.85, margin: '4px 0' }}
               >
                 Кому: <strong>{recipientLabel}</strong>
+              </p>
+            )}
+
+            {book.is_taken && book.return_date && (
+              <p
+                className="book-recipient"
+                style={{ fontSize: '12px', opacity: 0.85, margin: '2px 0' }}
+              >
+                До: <strong>{formatDate(book.return_date)}</strong>
               </p>
             )}
 
@@ -309,7 +413,7 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
 
   return (
     <>
-      {/* Поиск пользователей */}
+      {/* Поиск пользователей на главной */}
       <div style={{ position: 'relative', marginBottom: '20px' }}>
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
           <Search
@@ -359,17 +463,18 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
             {!usersLoading && foundUsers.length > 0 && (
               <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
                 {foundUsers.map((u) => {
-                  const isSelf = String(u.id) === String(currentUserId);
+                  const isSelf = String(getUserId(u)) === String(currentUserId);
+                  const handle = getUserHandle(u);
                   return (
                     <li
-                      key={u.id}
+                      key={getUserId(u)}
                       style={{
                         padding: '6px 0',
                         borderBottom: '1px solid rgba(128,128,128,0.15)',
                       }}
                     >
                       <Link
-                        to={`/user/${u.id}`}
+                        to={`/user/${getUserId(u)}`}
                         state={{ user: u }}
                         style={{
                           textDecoration: 'none',
@@ -377,7 +482,8 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
                           display: 'block',
                         }}
                       >
-                        <strong>{u.name || 'без юза'}</strong>
+                        {handle && <strong>{handle}</strong>}
+                        {u.name && u.name !== handle && <span> — {u.name}</span>}
                         {isSelf ? ' (ты)' : ''}
                         {u.email ? ` (${u.email})` : ''}
                       </Link>
@@ -463,7 +569,10 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
               </button>
             </div>
 
-            <form onSubmit={handleGiveSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+            <form
+              onSubmit={handleGiveSubmit}
+              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+            >
               <div className="give-modal-body">
                 <div>
                   <label className="give-field-label" htmlFor="give-book-select">
@@ -492,21 +601,29 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
 
                 <div>
                   <label className="give-field-label" htmlFor="give-recipient-input">
-                    Кому отдаёте (поиск по юзу или почте)
+                    Кому отдаёте (поиск по юзу, имени или почте)
                   </label>
 
                   {selectedRecipient ? (
                     <div className="give-selected-recipient">
                       <div className="give-selected-left">
                         <div className="give-selected-avatar">
-                          {(selectedRecipient.name || selectedRecipient.email || '?')
+                          {(selectedRecipient.username ||
+                            selectedRecipient.name ||
+                            selectedRecipient.email ||
+                            '?')
                             .trim()
                             .replace(/^@/, '')
-                            .charAt(0)}
+                            .charAt(0)
+                            .toUpperCase()}
                         </div>
                         <div className="give-user-info">
                           <span className="give-user-name">
-                            {selectedRecipient.name || 'без юза'}
+                            {getUserHandle(selectedRecipient) || 'без юза'}
+                            {selectedRecipient.name &&
+                            selectedRecipient.name !== getUserHandle(selectedRecipient)
+                              ? ` — ${selectedRecipient.name}`
+                              : ''}
                           </span>
                           {selectedRecipient.email && (
                             <span className="give-user-email">
@@ -537,7 +654,7 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
                           className="give-input give-search-input"
                           value={recipientQuery}
                           onChange={(e) => setRecipientQuery(e.target.value)}
-                          placeholder="Введите юз или почту получателя..."
+                          placeholder="Введите @юз, имя или почту получателя..."
                         />
                       </div>
 
@@ -545,28 +662,34 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
                         <div className="give-users-list">
                           {filteredRecipients.length === 0 ? (
                             <div className="give-empty-text">
-                              Никого не найдено
+                              {usersLoading
+                                ? 'Загружаем пользователей...'
+                                : 'Никого не найдено'}
                             </div>
                           ) : (
                             filteredRecipients.map((u) => (
                               <button
                                 type="button"
-                                key={u.id}
+                                key={getUserId(u)}
                                 className="give-user-item"
                                 onClick={() => {
                                   setSelectedRecipient(u);
-                                  setRecipientQuery(u.name || u.email || '');
+                                  setRecipientQuery(getUserHandle(u) || u.email || '');
                                 }}
                               >
                                 <div className="give-user-avatar">
-                                  {(u.name || u.email || '?')
+                                  {(u.username || u.name || u.email || '?')
                                     .trim()
                                     .replace(/^@/, '')
-                                    .charAt(0)}
+                                    .charAt(0)
+                                    .toUpperCase()}
                                 </div>
                                 <div className="give-user-info">
                                   <span className="give-user-name">
-                                    {u.name || 'без юза'}
+                                    {getUserHandle(u) || 'без юза'}
+                                    {u.name && u.name !== getUserHandle(u)
+                                      ? ` — ${u.name}`
+                                      : ''}
                                   </span>
                                   {u.email && (
                                     <span className="give-user-email">
@@ -580,6 +703,31 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
                         </div>
                       )}
                     </>
+                  )}
+                </div>
+
+                {/* ДАТА ВОЗВРАТА */}
+                <div>
+                  <label className="give-field-label" htmlFor="give-return-date">
+                    До какого числа (дата возврата)
+                  </label>
+                  <div className="give-search-wrapper">
+                    <Calendar size={16} className="give-search-icon" />
+                    <input
+                      id="give-return-date"
+                      type="date"
+                      className="give-input give-search-input"
+                      min={todayStr}
+                      value={returnDate}
+                      onChange={(e) => {
+                        setReturnDate(e.target.value);
+                        setDateError('');
+                      }}
+                      required
+                    />
+                  </div>
+                  {dateError && (
+                    <div className="give-warning-text">{dateError}</div>
                   )}
                 </div>
               </div>

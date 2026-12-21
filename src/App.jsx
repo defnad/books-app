@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import './App.css';
@@ -19,17 +19,38 @@ import { UserProfilePage } from './pages/UserProfilePage';
 function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [cookies] = useCookies(['userId']);
+  const userId = cookies.userId;
 
-  const { books, handleAddBook, handleDeleteBook, handleUpdateBook } =
-    useBooks(cookies.userId);
+  const {
+    books = [],
+    handleAddBook,
+    handleDeleteBook,
+    handleUpdateBook,
+  } = useBooks(userId);
+
+  const wrappedUpdateBook = useCallback(
+    (bookId, updates = {}) => {
+      const target = books.find((b) => String(b.id) === String(bookId));
+      const realId = target ? target.id : bookId;
+      return handleUpdateBook(realId, updates);
+    },
+    [books, handleUpdateBook]
+  );
+
+  const wrappedDeleteBook = useCallback(
+    (bookId) => {
+      const target = books.find((b) => String(b.id) === String(bookId));
+      const realId = target ? target.id : bookId;
+      return handleDeleteBook(realId);
+    },
+    [books, handleDeleteBook]
+  );
 
   return (
     <Routes>
-      {/* Публичные маршруты */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
 
-      {/* Защищённые маршруты */}
       <Route
         element={
           <ProtectedRoute
@@ -43,17 +64,15 @@ function App() {
           element={
             <CatalogPage
               books={books}
-              onDeleteBook={handleDeleteBook}
-              onUpdateBook={handleUpdateBook}
+              onDeleteBook={wrappedDeleteBook}
+              onUpdateBook={wrappedUpdateBook}
               searchQuery={searchQuery}
             />
           }
         />
         <Route
           path="/book/:id"
-          element={
-            <BookPage books={books} onUpdateBook={handleUpdateBook} />
-          }
+          element={<BookPage books={books} onUpdateBook={wrappedUpdateBook} />}
         />
         <Route path="/settings" element={<SettingsPage books={books} />} />
         <Route
@@ -63,23 +82,15 @@ function App() {
         <Route
           path="/edit/:id"
           element={
-            <EditBookPage
-              books={books}
-              onUpdateBook={handleUpdateBook}
-            />
+            <EditBookPage books={books} onUpdateBook={wrappedUpdateBook} />
           }
         />
         <Route
           path="/profile"
           element={
-            <ProfilePage
-              books={books}
-              onUpdateBook={handleUpdateBook}
-            />
+            <ProfilePage books={books} onUpdateBook={wrappedUpdateBook} />
           }
         />
-
-        {/* Передаём books в профиль пользователя */}
         <Route
           path="/user/:id"
           element={<UserProfilePage books={books} />}
