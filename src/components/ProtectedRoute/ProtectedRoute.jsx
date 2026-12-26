@@ -286,18 +286,18 @@ export function ProtectedRoute() {
           background: rgba(128,128,128,0.14) !important;
         }
 
-        /* Активный пункт — светлая тема: насыщенный индиго на светло-сиреневом */
+        /* Активный пункт — светлая тема: фиолетовый на светло-фиолетовом */
         .pr-nav-link.active,
         .pr-nav-link.active:hover {
-          background: #e0e7ff !important;
-          color: #3730a3 !important;
-          -webkit-text-fill-color: #3730a3 !important;
+          background: #ede9fe !important;
+          color: #6d28d9 !important;
+          -webkit-text-fill-color: #6d28d9 !important;
           font-weight: 700 !important;
         }
         .pr-nav-link.active svg,
         .pr-nav-link.active:hover svg {
-          color: #3730a3 !important;
-          stroke: #3730a3 !important;
+          color: #6d28d9 !important;
+          stroke: #6d28d9 !important;
         }
 
         /* Тёмная тема — неактивный */
@@ -322,7 +322,7 @@ export function ProtectedRoute() {
         html.dark-theme .pr-nav-link.active,
         body.dark-theme .pr-nav-link.active:hover,
         html.dark-theme .pr-nav-link.active:hover {
-          background: #6366f1 !important;
+          background: #7c3aed !important;
           color: #ffffff !important;
           -webkit-text-fill-color: #ffffff !important;
           font-weight: 700 !important;
@@ -356,8 +356,8 @@ export function ProtectedRoute() {
           cursor: pointer;
         }
         .pr-lang-btn.active {
-          background: #6366f1;
-          border-color: #6366f1;
+          background: #7c3aed;
+          border-color: #7c3aed;
           color: #fff;
           -webkit-text-fill-color: #fff;
         }
@@ -425,11 +425,11 @@ export function ProtectedRoute() {
           background: rgba(255,255,255,0.08);
         }
         .pr-icon-btn.active {
-          color: #6366f1;
+          color: #7c3aed;
         }
         body.dark-theme .pr-icon-btn.active,
         html.dark-theme .pr-icon-btn.active {
-          color: #818cf8;
+          color: #a78bfa;
         }
         .pr-icon-btn.muted {
           color: #9ca3af;
@@ -535,10 +535,10 @@ export function ProtectedRoute() {
           border-bottom: none;
         }
         .pr-notif-item:hover {
-          background: rgba(99, 102, 241, 0.1);
+          background: rgba(124, 58, 237, 0.1);
         }
         .pr-notif-item.unread {
-          background: rgba(99, 102, 241, 0.08);
+          background: rgba(124, 58, 237, 0.08);
         }
         .pr-notif-cover {
           width: 40px;
@@ -568,7 +568,7 @@ export function ProtectedRoute() {
           width: 8px;
           height: 8px;
           border-radius: 50%;
-          background: #6366f1;
+          background: #7c3aed;
           flex-shrink: 0;
         }
         .pr-notif-book {
@@ -594,7 +594,7 @@ export function ProtectedRoute() {
           width: 40px;
           height: 40px;
           border-radius: 50%;
-          background: linear-gradient(135deg, #6366f1, #8b5cf6);
+          background: linear-gradient(135deg, #7c3aed, #a855f7);
           color: #fff;
           font-weight: 700;
           font-size: 15px;
@@ -608,7 +608,7 @@ export function ProtectedRoute() {
           transition: border-color 0.15s, transform 0.15s;
         }
         .pr-avatar-btn:hover {
-          border-color: rgba(99,102,241,0.6);
+          border-color: rgba(124, 58, 237, 0.6);
           transform: scale(1.05);
         }
         .pr-avatar-btn img {
