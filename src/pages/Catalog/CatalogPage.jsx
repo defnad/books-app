@@ -87,33 +87,17 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
             setAllUsers(list);
             try {
               localStorage.setItem('usersCache', JSON.stringify(list));
-            } catch {
-              // ignore
-            }
+            } catch {}
           }
-        } else {
-          const fallback = [];
-          if (cookies.userId) {
-            fallback.push({
-              id: cookies.userId,
-              name: localStorage.getItem('profileName') || '',
-              username: localStorage.getItem('profileUsername') || '',
-              email: localStorage.getItem('profileEmail') || cookies.userEmail || '',
-            });
-          }
-          if (!cancelled) setAllUsers(fallback);
         }
-      } catch {
-        // ignore
-      } finally {
+      } catch {}
+      finally {
         if (!cancelled) setUsersLoading(false);
       }
     };
     loadUsers();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId, cookies.userId, cookies.userEmail]);
+    return () => { cancelled = true; };
+  }, [sessionId]);
 
   const normalizedUserQuery = userQuery.trim().toLowerCase().replace(/^@/, '');
   const foundUsers = normalizedUserQuery
@@ -142,21 +126,31 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
     }
   }, [location.state]);
 
+  const isOwnedByMe = (book) =>
+    String(book?.owner_id ?? book?.user_id ?? '') === String(currentUserId);
+
+  const isGivenByMe = (book) => isOwnedByMe(book) && Boolean(book?.is_taken);
+
+  const isBorrowedByMe = (book) =>
+    Boolean(book?.is_borrowed) && !isOwnedByMe(book);
+
+  const isOnShelf = (book) => !book?.is_taken && !book?.is_borrowed;
+
   const query = searchQuery.toLowerCase().trim();
 
   const filteredBooks = books.filter((book) => {
-    const isTaken = Boolean(book.is_taken);
-    const isBorrowed = Boolean(book.is_borrowed);
-    if (activeTab === 'my' && (isTaken || isBorrowed)) return false;
-    if (activeTab === 'given' && !isTaken) return false;
-    if (activeTab === 'taken' && !isBorrowed) return false;
+    if (activeTab === 'my' && !isOnShelf(book)) return false;
+    if (activeTab === 'given' && !isGivenByMe(book)) return false;
+    if (activeTab === 'taken' && !isBorrowedByMe(book)) return false;
+
     if (query === '') return true;
+
     const title = book.title ? book.title.toLowerCase() : '';
     const author = book.author ? book.author.toLowerCase() : '';
     return title.includes(query) || author.includes(query);
   });
 
-  const myBooksForPicker = books.filter((b) => !b.is_taken && !b.is_borrowed);
+  const myBooksForPicker = books.filter((b) => isOwnedByMe(b) && !b.is_taken);
 
   const openPicker = (mode) => {
     setPickerMode(mode);
@@ -166,6 +160,7 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
   const handleSelectBook = (bookId, extraData = {}) => {
     const target = books.find((b) => String(b.id) === String(bookId));
     const realId = target ? target.id : bookId;
+
     if (pickerMode === 'given') {
       onUpdateBook(realId, { is_taken: true, is_borrowed: false, ...extraData });
     }
@@ -237,21 +232,23 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
   const handleConfirmDelete = () => {
     if (!bookToDelete) return;
     const bookId = bookToDelete.id;
+
     const originalConfirm = window.confirm;
     window.confirm = () => true;
 
-    if (activeTab === 'my' && onDeleteBook) onDeleteBook(bookId);
-    if (activeTab === 'given') {
+    if (activeTab === 'my') {
+      if (onDeleteBook) onDeleteBook(bookId);
+    } else if (activeTab === 'given') {
       onUpdateBook(bookId, {
         is_taken: false,
-        given_to_id: null,
-        given_to_username: '',
-        given_to_name: '',
-        given_to_email: '',
-        return_date: '',
+        share_id: bookToDelete?.share_id,
+      });
+    } else if (activeTab === 'taken') {
+      onUpdateBook(bookId, {
+        is_borrowed: false,
+        share_id: bookToDelete?.share_id,
       });
     }
-    if (activeTab === 'taken') onUpdateBook(bookId, { is_borrowed: false });
 
     window.confirm = originalConfirm;
     setIsDeleteConfirmOpen(false);
@@ -280,16 +277,19 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
   };
 
   const renderBookCard = (book) => {
-    const bookCover = book.cover || book.image;
+    const owned = isOwnedByMe(book);
+    const borrowed = isBorrowedByMe(book);
+    const given = owned && Boolean(book.is_taken);
+
     let statusText = t('catalog.statusMy', 'У меня');
     let statusClass = 'status-badge my-status';
 
-    if (book.is_taken) {
-      statusText = t('catalog.statusGiven', 'Отдана');
-      statusClass = 'status-badge given-status';
-    } else if (book.is_borrowed) {
+    if (borrowed) {
       statusText = t('catalog.statusTaken', 'Взята');
       statusClass = 'status-badge taken-status';
+    } else if (given) {
+      statusText = t('catalog.statusGiven', 'Отдана');
+      statusClass = 'status-badge given-status';
     }
 
     const recipientParts = [];
@@ -297,34 +297,41 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
     if (book.given_to_name && book.given_to_name !== book.given_to_username) recipientParts.push(book.given_to_name);
     if (book.given_to_email) recipientParts.push(`(${book.given_to_email})`);
     const recipientLabel = recipientParts.join(' ');
-    const giverLabel = book.borrowed_from_username || book.borrowed_from_name || '';
+
+    const ownerLabel =
+      book.borrowed_from_username ||
+      book.borrowed_from_name ||
+      (book.owner_id != null ? `@user${book.owner_id}` : '');
 
     return (
       <Link to={`/book/${book.id}`} key={book.id} className="book-card-link">
         <div className="book-card">
           <div className="book-cover-wrapper">
-            <img src={bookCover} alt={book.title} className="book-cover" />
+            <div className="book-cover" style={{ background: 'rgba(128,128,128,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <BookOpen size={34} />
+            </div>
           </div>
           <div className="book-info">
             <h3 className="book-title">{book.title}</h3>
             <p className="book-author">{book.author}</p>
 
-            {book.is_taken && recipientLabel && (
+            {given && recipientLabel && (
               <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.85, margin: '4px 0' }}>
                 {t('catalog.toWhom', 'Кому')}: <strong>{recipientLabel}</strong>
               </p>
             )}
-            {book.is_taken && book.return_date && (
+            {given && book.return_date && (
               <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.85, margin: '2px 0' }}>
                 {t('catalog.until', 'До')}: <strong>{formatDate(book.return_date)}</strong>
               </p>
             )}
-            {book.is_borrowed && giverLabel && (
+
+            {borrowed && ownerLabel && (
               <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.85, margin: '4px 0' }}>
-                {t('catalog.fromWhom', 'От')}: <strong>{giverLabel}</strong>
+                {t('catalog.fromWhom', 'От')}: <strong>{ownerLabel}</strong>
               </p>
             )}
-            {book.is_borrowed && book.return_date && (
+            {borrowed && book.return_date && (
               <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.85, margin: '2px 0' }}>
                 {t('catalog.until', 'До')}: <strong>{formatDate(book.return_date)}</strong>
               </p>
@@ -332,21 +339,29 @@ export function CatalogPage({ books = [], onDeleteBook, onUpdateBook, searchQuer
 
             <div className="book-footer">
               <span className={statusClass}>{statusText}</span>
-              <div className="more-menu-container">
-                <button className="more-btn" onClick={(e) => toggleMenu(e, book.id)}>
-                  <MoreVertical size={18} />
-                </button>
-                {activeMenuId === book.id && (
-                  <div className="dropdown-menu">
-                    <button className="dropdown-item" onClick={(e) => handleEditClick(e, book.id)}>
-                      <Edit size={16} /> {t('common.edit', 'Редактировать')}
-                    </button>
-                    <button className="dropdown-item delete-item" onClick={(e) => handleDeleteClick(e, book)}>
-                      <Trash2 size={16} /> {activeTab === 'taken' ? t('catalog.returnBook', 'Вернуть') : t('common.delete', 'Удалить')}
-                    </button>
-                  </div>
-                )}
-              </div>
+
+              {(owned || borrowed) && (
+                <div className="more-menu-container">
+                  <button className="more-btn" onClick={(e) => toggleMenu(e, book.id)}>
+                    <MoreVertical size={18} />
+                  </button>
+                  {activeMenuId === book.id && (
+                    <div className="dropdown-menu">
+                      {owned && !book.is_taken && (
+                        <button className="dropdown-item" onClick={(e) => handleEditClick(e, book.id)}>
+                          <Edit size={16} /> {t('common.edit', 'Редактировать')}
+                        </button>
+                      )}
+                      <button className="dropdown-item delete-item" onClick={(e) => handleDeleteClick(e, book)}>
+                        <Trash2 size={16} />{' '}
+                        {borrowed || given
+                          ? t('catalog.returnBook', 'Вернуть')
+                          : t('common.delete', 'Удалить')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
