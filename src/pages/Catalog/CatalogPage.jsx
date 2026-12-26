@@ -154,7 +154,7 @@ export function CatalogPage({
     }
   }, [location.state]);
 
-  // === Классификация книг под новую схему бэкенда ===
+  // === Классификация книг ===
   const isOwnedByMe = (book) =>
     String(book?.owner_id ?? book?.user_id ?? '') === String(currentUserId);
 
@@ -341,6 +341,11 @@ export function CatalogPage({
     const cover =
       book.cover || book.image || book.cover_url || book.image_url || '';
 
+    const metaParts = [];
+    if (book.genre) metaParts.push(book.genre);
+    if (book.language) metaParts.push(book.language);
+    const metaLine = metaParts.join(' · ');
+
     let statusText = t('catalog.statusMy', 'У меня');
     let statusClass = 'status-badge my-status';
 
@@ -368,7 +373,6 @@ export function CatalogPage({
     return (
       <Link to={`/book/${book.id}`} key={book.id} className="book-card-link">
         <div className="book-card">
-          {/* ✅ ОБЛОЖКА: картинка или заглушка */}
           <div className="book-cover-wrapper">
             {cover ? (
               <img
@@ -397,6 +401,19 @@ export function CatalogPage({
           <div className="book-info">
             <h3 className="book-title">{book.title}</h3>
             <p className="book-author">{book.author}</p>
+
+            {metaLine && (
+              <p
+                className="book-recipient"
+                style={{
+                  fontSize: '12px',
+                  opacity: 0.75,
+                  margin: '2px 0',
+                }}
+              >
+                {metaLine}
+              </p>
+            )}
 
             {given && recipientLabel && (
               <p

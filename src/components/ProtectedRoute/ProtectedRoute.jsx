@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Navigate, Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import {
@@ -16,7 +16,6 @@ import { useTranslation } from '../../i18n/LanguageContext';
 import { useUser } from '../../context/UserContext';
 import {
   readNotifications,
-  writeNotifications,
   markNotificationRead,
   markAllNotificationsRead,
 } from '../../context/useBooks';
@@ -90,7 +89,6 @@ export function ProtectedRoute() {
     localStorage.setItem('notificationsEnabled', String(notificationsEnabled));
   }, [notificationsEnabled]);
 
-  // Загрузка / обновление уведомлений
   useEffect(() => {
     setNotifications(readNotifications(userId));
 
@@ -119,7 +117,6 @@ export function ProtectedRoute() {
     };
   }, [userId]);
 
-  // Закрытие выпадающего списка по клику снаружи
   useEffect(() => {
     if (!dropdownOpen) return;
     const handleClickOutside = (e) => {
@@ -199,19 +196,6 @@ export function ProtectedRoute() {
     return iso;
   };
 
-  const navItemStyle = (active) => ({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    padding: '10px 14px',
-    borderRadius: 10,
-    textDecoration: 'none',
-    color: active ? '#fff' : 'inherit',
-    background: active ? 'rgba(99, 102, 241, 0.22)' : 'transparent',
-    fontWeight: active ? 700 : 500,
-    transition: 'background 0.15s',
-  });
-
   const isActive = (path) =>
     path === '/'
       ? location.pathname === '/'
@@ -271,14 +255,84 @@ export function ProtectedRoute() {
           font-size: 12px;
           opacity: 0.7;
         }
+
+        /* === ПУНКТЫ МЕНЮ === */
         .pr-nav {
           display: flex;
           flex-direction: column;
           gap: 6px;
         }
-        .pr-nav a:hover {
-          background: rgba(128,128,128,0.14);
+
+        /* Неактивный пункт — светлая тема */
+        .pr-nav-link {
+          display: flex !important;
+          align-items: center !important;
+          gap: 12px !important;
+          padding: 10px 14px !important;
+          border-radius: 10px !important;
+          text-decoration: none !important;
+          background: transparent !important;
+          color: #1f2937 !important;
+          -webkit-text-fill-color: #1f2937 !important;
+          font-weight: 500 !important;
+          transition: background 0.15s, color 0.15s !important;
         }
+        .pr-nav-link svg {
+          color: #1f2937 !important;
+          stroke: #1f2937 !important;
+          flex-shrink: 0;
+        }
+        .pr-nav-link:hover {
+          background: rgba(128,128,128,0.14) !important;
+        }
+
+        /* Активный пункт — светлая тема: насыщенный индиго на светло-сиреневом */
+        .pr-nav-link.active,
+        .pr-nav-link.active:hover {
+          background: #e0e7ff !important;
+          color: #3730a3 !important;
+          -webkit-text-fill-color: #3730a3 !important;
+          font-weight: 700 !important;
+        }
+        .pr-nav-link.active svg,
+        .pr-nav-link.active:hover svg {
+          color: #3730a3 !important;
+          stroke: #3730a3 !important;
+        }
+
+        /* Тёмная тема — неактивный */
+        body.dark-theme .pr-nav-link,
+        html.dark-theme .pr-nav-link {
+          color: #e5e7eb !important;
+          -webkit-text-fill-color: #e5e7eb !important;
+          background: transparent !important;
+        }
+        body.dark-theme .pr-nav-link svg,
+        html.dark-theme .pr-nav-link svg {
+          color: #e5e7eb !important;
+          stroke: #e5e7eb !important;
+        }
+        body.dark-theme .pr-nav-link:hover,
+        html.dark-theme .pr-nav-link:hover {
+          background: rgba(255,255,255,0.06) !important;
+        }
+
+        /* Тёмная тема — активный: белый текст на фиолетовом */
+        body.dark-theme .pr-nav-link.active,
+        html.dark-theme .pr-nav-link.active,
+        body.dark-theme .pr-nav-link.active:hover,
+        html.dark-theme .pr-nav-link.active:hover {
+          background: #6366f1 !important;
+          color: #ffffff !important;
+          -webkit-text-fill-color: #ffffff !important;
+          font-weight: 700 !important;
+        }
+        body.dark-theme .pr-nav-link.active svg,
+        html.dark-theme .pr-nav-link.active svg {
+          color: #ffffff !important;
+          stroke: #ffffff !important;
+        }
+
         .pr-footer {
           display: flex;
           flex-direction: column;
@@ -305,6 +359,7 @@ export function ProtectedRoute() {
           background: #6366f1;
           border-color: #6366f1;
           color: #fff;
+          -webkit-text-fill-color: #fff;
         }
         .pr-logout {
           display: flex;
@@ -339,7 +394,6 @@ export function ProtectedRoute() {
           gap: 12px;
         }
 
-        /* === КОЛОКОЛЬЧИК + DROPDOWN === */
         .pr-bell-wrap {
           position: relative;
         }
@@ -418,7 +472,6 @@ export function ProtectedRoute() {
           box-shadow: 0 18px 40px rgba(0,0,0,0.25);
           z-index: 1000;
           overflow: hidden;
-          animation: prDropdownIn 0.15s ease-out;
         }
         body.dark-theme .pr-notif-dropdown,
         html.dark-theme .pr-notif-dropdown {
@@ -426,10 +479,6 @@ export function ProtectedRoute() {
           color: #f3f4f6;
           border-color: rgba(255,255,255,0.1);
           box-shadow: 0 18px 40px rgba(0,0,0,0.55);
-        }
-        @keyframes prDropdownIn {
-          from { opacity: 0; transform: translateY(-6px); }
-          to { opacity: 1; transform: translateY(0); }
         }
         .pr-notif-head {
           display: flex;
@@ -612,17 +661,26 @@ export function ProtectedRoute() {
           </Link>
 
           <nav className="pr-nav">
-            <Link to="/" style={navItemStyle(isActive('/'))}>
+            <Link
+              to="/"
+              className={`pr-nav-link ${isActive('/') ? 'active' : ''}`}
+            >
               <Library size={20} />
               {t('nav.library')}
             </Link>
 
-            <Link to="/profile" style={navItemStyle(isActive('/profile'))}>
+            <Link
+              to="/profile"
+              className={`pr-nav-link ${isActive('/profile') ? 'active' : ''}`}
+            >
               <User size={20} />
               {t('nav.profile')}
             </Link>
 
-            <Link to="/settings" style={navItemStyle(isActive('/settings'))}>
+            <Link
+              to="/settings"
+              className={`pr-nav-link ${isActive('/settings') ? 'active' : ''}`}
+            >
               <Settings size={20} />
               {t('nav.settings')}
             </Link>
@@ -658,7 +716,6 @@ export function ProtectedRoute() {
       <div className="pr-main">
         <header className="pr-header">
           <div className="pr-header-right">
-            {/* Колокольчик + выпадающий список уведомлений */}
             <div className="pr-bell-wrap" ref={bellWrapRef}>
               <button
                 type="button"
@@ -782,7 +839,6 @@ export function ProtectedRoute() {
               )}
             </div>
 
-            {/* Аватар -> профиль */}
             <Link
               to="/profile"
               className="pr-avatar-btn"
