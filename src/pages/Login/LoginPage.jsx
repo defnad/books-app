@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import { useUser } from '../../context/UserContext';
+import { useTranslation } from '../../i18n/LanguageContext';
 import './LoginPage.css';
 
-const API_BASE = 'https://books-solaris.sherstde.ru/api';
+const API_BASE = import.meta.env.DEV
+  ? '/api'
+  : 'https://books-solaris.sherstde.ru/api';
 
 const Login = () => {
   const [formData, setFormData] = useState({ email: '', password: '' });
@@ -13,14 +16,10 @@ const Login = () => {
   const navigate = useNavigate();
 
   const [cookies, setCookie, removeCookie] = useCookies([
-    'sessionId',
-    'userId',
-    'isAuth',
-    'userEmail',
-    'userName',
-    'userUsername',
+    'sessionId', 'userId', 'isAuth', 'userEmail', 'userName', 'userUsername',
   ]);
   const { updateUser } = useUser();
+  const { t } = useTranslation();
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -93,7 +92,7 @@ const Login = () => {
   return (
     <div className="registration-container">
       <form className="registration-form" onSubmit={handleSubmit}>
-        <h2>Вход</h2>
+        <h2>{t('login.title', 'Вход')}</h2>
         {error && (
           <p style={{ color: 'red', textAlign: 'center', marginBottom: '10px' }}>
             {error}
@@ -101,7 +100,7 @@ const Login = () => {
         )}
 
         <div className="input-group">
-          <label htmlFor="email">Электронная почта</label>
+          <label htmlFor="email">{t('login.email', 'Электронная почта')}</label>
           <input
             type="email"
             id="email"
@@ -114,7 +113,7 @@ const Login = () => {
         </div>
 
         <div className="input-group">
-          <label htmlFor="password">Пароль</label>
+          <label htmlFor="password">{t('login.password', 'Пароль')}</label>
           <input
             type="password"
             id="password"
@@ -127,11 +126,12 @@ const Login = () => {
         </div>
 
         <button type="submit" className="submit-btn" disabled={loading}>
-          {loading ? 'Вход...' : 'Войти'}
+          {loading ? t('login.loading', 'Вход...') : t('login.submit', 'Войти')}
         </button>
 
         <p className="login-link">
-          Нет аккаунта? <Link to="/register">Зарегистрироваться</Link>
+          {t('login.noAccount', 'Нет аккаунта?')}{' '}
+          <Link to="/register">{t('login.registerLink', 'Зарегистрироваться')}</Link>
         </p>
       </form>
     </div>

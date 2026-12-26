@@ -77,16 +77,18 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
   const [cookies] = useCookies(['sessionId', 'userId']);
   const sessionId = cookies.sessionId;
   const currentUserId = cookies.userId;
-  const isSelf = String(id) === String(currentUserId);
+
+  const targetId = id || currentUserId;
+  const isSelf = !id || String(targetId) === String(currentUserId);
 
   const [userInfo, setUserInfo] = useState(location.state?.user || null);
-  const [localBooks, setLocalBooks] = useState(() => readLocalBooks(id));
+  const [localBooks, setLocalBooks] = useState(() => readLocalBooks(targetId));
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('all');
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
-    setLocalBooks(readLocalBooks(id));
+    setLocalBooks(readLocalBooks(targetId));
 
     const headers = sessionId ? { SessionID: sessionId } : {};
 
@@ -94,13 +96,33 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
       let foundUser = location.state?.user || null;
 
       if (!foundUser) {
+        if (isSelf) {
+          foundUser = {
+            id: currentUserId,
+            name: cookies.userName || localStorage.getItem('profileName') || '',
+            username:
+              cookies.userUsername ||
+              localStorage.getItem('profileUsername') ||
+              '',
+            email:
+              cookies.userEmail ||
+              localStorage.getItem('profileEmail') ||
+              '',
+            avatar: localStorage.getItem('profileAvatar') || '',
+          };
+        }
+
         try {
           const res = await fetch(`${API_BASE}/users`, { headers });
           if (res.ok) {
             const data = await res.json();
             const list = extractList(data);
-            foundUser =
-              list.find((u) => String(getUserId(u)) === String(id)) || null;
+            const match =
+              list.find((u) => String(getUserId(u)) === String(targetId)) ||
+              null;
+            if (match) {
+              foundUser = { ...(foundUser || {}), ...match };
+            }
           }
         } catch {
           // ignore
@@ -111,20 +133,28 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
     } finally {
       setLoading(false);
     }
-  }, [id, sessionId, location.state]);
+  }, [
+    targetId,
+    isSelf,
+    currentUserId,
+    sessionId,
+    location.state,
+    cookies.userName,
+    cookies.userUsername,
+    cookies.userEmail,
+  ]);
 
   useEffect(() => {
     loadProfile();
   }, [loadProfile]);
 
-  // Живое обновление при отдаче/возврате книг или смене вкладки
   useEffect(() => {
-    const refreshLocal = () => setLocalBooks(readLocalBooks(id));
+    const refreshLocal = () => setLocalBooks(readLocalBooks(targetId));
 
     const handleBooksUpdated = (e) => {
       if (
-        e?.detail?.userId &&
-        String(e.detail.userId) !== String(id)
+        e?.detail?.userId != null &&
+        String(e.detail.userId) !== String(targetId)
       ) {
         return;
       }
@@ -140,14 +170,30 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
       window.removeEventListener('storage', refreshLocal);
       window.removeEventListener('books-updated', handleBooksUpdated);
     };
-  }, [id]);
+  }, [targetId]);
 
   const sourceBooks = useMemo(() => {
     if (isSelf) {
-      return Array.isArray(ownBooksFromContext) ? ownBooksFromContext : [];
+      const fromCtx = Array.isArray(ownBooksFromContext)
+        ? ownBooksFromContext
+        : [];
+      return fromCtx.length > 0 ? fromCtx : localBooks;
     }
     return localBooks;
   }, [isSelf, ownBooksFromContext, localBooks]);
+
+  const shelfCount = useMemo(
+    () => sourceBooks.filter((b) => !b.is_taken && !b.is_borrowed).length,
+    [sourceBooks]
+  );
+  const givenCount = useMemo(
+    () => sourceBooks.filter((b) => Boolean(b.is_taken)).length,
+    [sourceBooks]
+  );
+  const borrowedCount = useMemo(
+    () => sourceBooks.filter((b) => Boolean(b.is_borrowed)).length,
+    [sourceBooks]
+  );
 
   const filteredBooks = useMemo(() => {
     return sourceBooks.filter((book) => {
@@ -219,7 +265,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
           borderRadius: 20,
           background: 'var(--bg-card, #fff)',
           border: '1px solid rgba(128,128,128,0.2)',
-          marginBottom: 24,
+          marginBottom: 18,
         }}
       >
         <div
@@ -270,10 +316,39 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
             )}
             <span>
               <UserIcon size={15} style={{ verticalAlign: 'middle' }} /> ID:{' '}
-              {getUserId(userInfo) ?? id}
+              {getUserId(userInfo) ?? targetId}
             </span>
           </div>
         </div>
+      </div>
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+          gap: 12,
+          marginBottom: 18,
+        }}
+      >
+        {[
+          { label: 'Всего книг', value: sourceBooks.length },
+          { label: 'На полке', value: shelfCount },
+          { label: 'Отдано', value: givenCount },
+          { label: 'Взято', value: borrowedCount },
+        ].map((s) => (
+          <div
+            key={s.label}
+            style={{
+              padding: '14px 16px',
+              borderRadius: 16,
+              background: 'var(--bg-card, #fff)',
+              border: '1px solid rgba(128,128,128,0.2)',
+            }}
+          >
+            <div style={{ fontSize: 24, fontWeight: 800 }}>{s.value}</div>
+            <div style={{ fontSize: 13, opacity: 0.75 }}>{s.label}</div>
+          </div>
+        ))}
       </div>
 
       <div
@@ -308,10 +383,10 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
           </h2>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {[
-              { key: 'all', label: 'Все' },
-              { key: 'shelf', label: 'На полке' },
-              { key: 'given', label: 'Отдано' },
-              { key: 'borrowed', label: 'Взято' },
+              { key: 'all', label: `Все (${sourceBooks.length})` },
+              { key: 'shelf', label: `На полке (${shelfCount})` },
+              { key: 'given', label: `Отдано (${givenCount})` },
+              { key: 'borrowed', label: `Взято (${borrowedCount})` },
             ].map((f) => (
               <button
                 key={f.key}

@@ -1,54 +1,809 @@
-import React, { useEffect, useState } from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Navigate, Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
-import { Sidebar } from '../Sidebar/Sidebar';
-import { Header } from '../Header/Header';
+import {
+  BookOpen,
+  Library,
+  User,
+  Settings,
+  LogOut,
+  Bell,
+  BellRing,
+  BellOff,
+  CheckCheck,
+} from 'lucide-react';
+import { useTranslation } from '../../i18n/LanguageContext';
+import { useUser } from '../../context/UserContext';
+import {
+  readNotifications,
+  writeNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+} from '../../context/useBooks';
 
-export function ProtectedRoute({ searchQuery, setSearchQuery }) {
-  const [cookies] = useCookies(['isAuth', 'userId']);
-  const [isAuthChecked, setIsAuthChecked] = useState(false);
-  const [isAuth, setIsAuth] = useState(false);
+const UI = {
+  ru: {
+    notifications: 'Уведомления',
+    empty: 'Пока нет уведомлений',
+    disabled: 'Уведомления выключены',
+    enable: 'Включить',
+    disable: 'Отключить',
+    markAll: 'Прочитать все',
+    receivedTitle: 'Вам отдали книгу',
+    from: 'От',
+    until: 'До',
+  },
+  en: {
+    notifications: 'Notifications',
+    empty: 'No notifications yet',
+    disabled: 'Notifications are off',
+    enable: 'Enable',
+    disable: 'Disable',
+    markAll: 'Mark all as read',
+    receivedTitle: 'A book was given to you',
+    from: 'From',
+    until: 'Until',
+  },
+  zh: {
+    notifications: '通知',
+    empty: '暂无通知',
+    disabled: '通知已关闭',
+    enable: '开启',
+    disable: '关闭',
+    markAll: '全部标为已读',
+    receivedTitle: '有人借给您一本书',
+    from: '来自',
+    until: '截止',
+  },
+};
+
+export function ProtectedRoute() {
+  const [cookies, , removeCookie] = useCookies([
+    'isAuth',
+    'userId',
+    'sessionId',
+    'userName',
+    'userEmail',
+    'userUsername',
+  ]);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { lang, setLang, t } = useTranslation();
+  const { user } = useUser();
+
+  const userId = cookies.userId;
+  const ui = UI[lang] || UI.ru;
+
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
+    const saved = localStorage.getItem('notificationsEnabled');
+    return saved === null ? true : saved === 'true';
+  });
+
+  const [notifications, setNotifications] = useState(() =>
+    readNotifications(userId)
+  );
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+
+  const bellWrapRef = useRef(null);
 
   useEffect(() => {
-    // Приводим к строке или проверяем существование значений
-    const rawAuth = cookies.isAuth;
-    const rawUserId = cookies.userId;
+    localStorage.setItem('notificationsEnabled', String(notificationsEnabled));
+  }, [notificationsEnabled]);
 
-    const authed = 
-      rawAuth === true || 
-      rawAuth === 'true' || 
-      Boolean(rawUserId);
+  // Загрузка / обновление уведомлений
+  useEffect(() => {
+    setNotifications(readNotifications(userId));
 
-    setIsAuth(authed);
-    setIsAuthChecked(true);
-  }, [cookies.isAuth, cookies.userId]);
+    const handleNotifUpdate = (e) => {
+      if (
+        e?.detail?.userId != null &&
+        String(e.detail.userId) !== String(userId)
+      ) {
+        return;
+      }
+      setNotifications(readNotifications(userId));
+    };
 
-  if (!isAuthChecked) {
-    return (
-      <div style={{
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        height: '100vh',
-        fontSize: '20px',
-        color: '#555'
-      }}>
-        Проверка авторизации...
-      </div>
-    );
+    const handleFocus = () => setNotifications(readNotifications(userId));
+
+    window.addEventListener('notifications-updated', handleNotifUpdate);
+    window.addEventListener('books-updated', handleNotifUpdate);
+    window.addEventListener('storage', handleNotifUpdate);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      window.removeEventListener('notifications-updated', handleNotifUpdate);
+      window.removeEventListener('books-updated', handleNotifUpdate);
+      window.removeEventListener('storage', handleNotifUpdate);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [userId]);
+
+  // Закрытие выпадающего списка по клику снаружи
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleClickOutside = (e) => {
+      if (bellWrapRef.current && !bellWrapRef.current.contains(e.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [dropdownOpen]);
+
+  const isAuthorized = Boolean(
+    cookies.isAuth || cookies.userId || cookies.sessionId
+  );
+
+  if (!isAuthorized) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
-  if (!isAuth) {
-    return <Navigate to="/login" replace />;
-  }
+  const displayName =
+    user?.name ||
+    cookies.userName ||
+    localStorage.getItem('profileName') ||
+    '';
+  const avatarUrl =
+    user?.avatar || localStorage.getItem('profileAvatar') || '';
+  const initial =
+    (displayName || cookies.userEmail || '?')
+      .trim()
+      .replace(/^@+/, '')
+      .charAt(0)
+      .toUpperCase() || '?';
+
+  const handleLogout = () => {
+    [
+      'isAuth',
+      'userId',
+      'sessionId',
+      'userName',
+      'userEmail',
+      'userUsername',
+    ].forEach((c) => removeCookie(c, { path: '/' }));
+    navigate('/login');
+  };
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const handleBellClick = () => {
+    setDropdownOpen((prev) => !prev);
+    setNotifications(readNotifications(userId));
+  };
+
+  const handleToggleEnable = (e) => {
+    e.stopPropagation();
+    setNotificationsEnabled((prev) => !prev);
+  };
+
+  const handleNotificationClick = (n) => {
+    const next = markNotificationRead(userId, n.id);
+    setNotifications(next);
+    setDropdownOpen(false);
+    if (n.bookId != null) {
+      navigate(`/book/${n.bookId}`, { state: { notification: n } });
+    }
+  };
+
+  const handleMarkAll = (e) => {
+    e.stopPropagation();
+    const next = markAllNotificationsRead(userId);
+    setNotifications(next);
+  };
+
+  const formatDate = (iso) => {
+    if (!iso) return '';
+    const parts = String(iso).split('-');
+    if (parts.length === 3) return `${parts[2]}.${parts[1]}.${parts[0]}`;
+    return iso;
+  };
+
+  const navItemStyle = (active) => ({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    padding: '10px 14px',
+    borderRadius: 10,
+    textDecoration: 'none',
+    color: active ? '#fff' : 'inherit',
+    background: active ? 'rgba(99, 102, 241, 0.22)' : 'transparent',
+    fontWeight: active ? 700 : 500,
+    transition: 'background 0.15s',
+  });
+
+  const isActive = (path) =>
+    path === '/'
+      ? location.pathname === '/'
+      : location.pathname.startsWith(path);
 
   return (
-    <div className="app-container">
-      <Sidebar />
-      <main className="main-content">
-        <Header searchQuery={searchQuery} setSearchQuery={setSearchQuery} />
-        <Outlet />
-      </main>
+    <div className="pr-layout">
+      <style>{`
+        .pr-layout {
+          display: flex;
+          min-height: 100vh;
+          background: #ffffff;
+          color: #1f2937;
+        }
+        body.dark-theme .pr-layout,
+        html.dark-theme .pr-layout {
+          background: #0b0d12;
+          color: #f3f4f6;
+        }
+
+        .pr-sidebar {
+          width: 240px;
+          flex-shrink: 0;
+          padding: 22px 14px;
+          border-right: 1px solid rgba(128,128,128,0.18);
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          background: #ffffff;
+        }
+        body.dark-theme .pr-sidebar,
+        html.dark-theme .pr-sidebar {
+          background: #0b0d12;
+          border-right-color: rgba(255,255,255,0.08);
+        }
+        .pr-brand {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 4px 8px 18px;
+          text-decoration: none;
+          color: inherit;
+          cursor: pointer;
+          border-radius: 10px;
+          transition: opacity 0.15s, background 0.15s;
+        }
+        .pr-brand:hover {
+          opacity: 0.85;
+          background: rgba(128,128,128,0.08);
+        }
+        .pr-brand-title {
+          font-size: 20px;
+          font-weight: 800;
+          line-height: 1.1;
+        }
+        .pr-brand-sub {
+          font-size: 12px;
+          opacity: 0.7;
+        }
+        .pr-nav {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .pr-nav a:hover {
+          background: rgba(128,128,128,0.14);
+        }
+        .pr-footer {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          padding-top: 14px;
+          border-top: 1px solid rgba(128,128,128,0.18);
+        }
+        .pr-lang-row {
+          display: flex;
+          gap: 6px;
+        }
+        .pr-lang-btn {
+          flex: 1;
+          padding: 6px 4px;
+          font-size: 12px;
+          font-weight: 700;
+          border-radius: 8px;
+          border: 1px solid rgba(128,128,128,0.3);
+          background: transparent;
+          color: inherit;
+          cursor: pointer;
+        }
+        .pr-lang-btn.active {
+          background: #6366f1;
+          border-color: #6366f1;
+          color: #fff;
+        }
+        .pr-logout {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          padding: 9px 12px;
+          border-radius: 10px;
+          border: 1px solid rgba(248,113,113,0.4);
+          background: transparent;
+          color: #f87171;
+          font-weight: 600;
+          cursor: pointer;
+        }
+
+        .pr-main {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+        }
+        .pr-header {
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 10px;
+          padding: 14px 28px;
+        }
+        .pr-header-right {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+
+        /* === КОЛОКОЛЬЧИК + DROPDOWN === */
+        .pr-bell-wrap {
+          position: relative;
+        }
+        .pr-icon-btn {
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          border: none;
+          background: transparent;
+          color: inherit;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          padding: 0;
+          transition: background 0.15s, color 0.2s, transform 0.15s;
+        }
+        .pr-icon-btn svg {
+          display: block;
+        }
+        .pr-icon-btn:hover {
+          background: rgba(128,128,128,0.15);
+        }
+        .pr-icon-btn:active {
+          transform: scale(0.92);
+        }
+        body.dark-theme .pr-icon-btn:hover,
+        html.dark-theme .pr-icon-btn:hover {
+          background: rgba(255,255,255,0.08);
+        }
+        .pr-icon-btn.active {
+          color: #6366f1;
+        }
+        body.dark-theme .pr-icon-btn.active,
+        html.dark-theme .pr-icon-btn.active {
+          color: #818cf8;
+        }
+        .pr-icon-btn.muted {
+          color: #9ca3af;
+          opacity: 0.75;
+        }
+        .pr-badge {
+          position: absolute;
+          top: 2px;
+          right: 2px;
+          min-width: 18px;
+          height: 18px;
+          padding: 0 5px;
+          border-radius: 999px;
+          background: #ef4444;
+          color: #fff;
+          font-size: 11px;
+          font-weight: 800;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 0 0 2px #ffffff;
+        }
+        body.dark-theme .pr-badge,
+        html.dark-theme .pr-badge {
+          box-shadow: 0 0 0 2px #0b0d12;
+        }
+
+        .pr-notif-dropdown {
+          position: absolute;
+          top: 48px;
+          right: 0;
+          width: 340px;
+          max-height: 400px;
+          display: flex;
+          flex-direction: column;
+          background: #ffffff;
+          color: #1f2937;
+          border: 1px solid rgba(128,128,128,0.22);
+          border-radius: 16px;
+          box-shadow: 0 18px 40px rgba(0,0,0,0.25);
+          z-index: 1000;
+          overflow: hidden;
+          animation: prDropdownIn 0.15s ease-out;
+        }
+        body.dark-theme .pr-notif-dropdown,
+        html.dark-theme .pr-notif-dropdown {
+          background: #181c26;
+          color: #f3f4f6;
+          border-color: rgba(255,255,255,0.1);
+          box-shadow: 0 18px 40px rgba(0,0,0,0.55);
+        }
+        @keyframes prDropdownIn {
+          from { opacity: 0; transform: translateY(-6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .pr-notif-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 12px 14px;
+          border-bottom: 1px solid rgba(128,128,128,0.18);
+          font-weight: 700;
+          font-size: 15px;
+        }
+        .pr-notif-head-actions {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .pr-notif-small-btn {
+          border: none;
+          background: transparent;
+          color: inherit;
+          cursor: pointer;
+          opacity: 0.75;
+          padding: 5px;
+          border-radius: 8px;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 12px;
+          font-weight: 600;
+        }
+        .pr-notif-small-btn:hover {
+          opacity: 1;
+          background: rgba(128,128,128,0.15);
+        }
+        .pr-notif-list {
+          overflow-y: auto;
+          max-height: 330px;
+        }
+        .pr-notif-item {
+          width: 100%;
+          display: flex;
+          gap: 10px;
+          align-items: flex-start;
+          padding: 11px 14px;
+          background: transparent;
+          border: none;
+          border-bottom: 1px solid rgba(128,128,128,0.12);
+          text-align: left;
+          color: inherit;
+          cursor: pointer;
+          transition: background 0.15s;
+        }
+        .pr-notif-item:last-child {
+          border-bottom: none;
+        }
+        .pr-notif-item:hover {
+          background: rgba(99, 102, 241, 0.1);
+        }
+        .pr-notif-item.unread {
+          background: rgba(99, 102, 241, 0.08);
+        }
+        .pr-notif-cover {
+          width: 40px;
+          height: 54px;
+          border-radius: 6px;
+          object-fit: cover;
+          background: rgba(128,128,128,0.18);
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 18px;
+        }
+        .pr-notif-body {
+          flex: 1;
+          min-width: 0;
+        }
+        .pr-notif-title {
+          font-size: 13px;
+          font-weight: 700;
+          margin-bottom: 2px;
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .pr-notif-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #6366f1;
+          flex-shrink: 0;
+        }
+        .pr-notif-book {
+          font-size: 13px;
+          opacity: 0.9;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .pr-notif-meta {
+          font-size: 12px;
+          opacity: 0.7;
+          margin-top: 3px;
+        }
+        .pr-notif-empty {
+          padding: 24px 14px;
+          text-align: center;
+          font-size: 13px;
+          opacity: 0.7;
+        }
+
+        .pr-avatar-btn {
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          background: linear-gradient(135deg, #6366f1, #8b5cf6);
+          color: #fff;
+          font-weight: 700;
+          font-size: 15px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+          text-decoration: none;
+          flex-shrink: 0;
+          border: 2px solid transparent;
+          transition: border-color 0.15s, transform 0.15s;
+        }
+        .pr-avatar-btn:hover {
+          border-color: rgba(99,102,241,0.6);
+          transform: scale(1.05);
+        }
+        .pr-avatar-btn img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+        }
+        .pr-avatar-btn span {
+          line-height: 1;
+        }
+
+        .pr-content {
+          flex: 1;
+          min-width: 0;
+          padding: 0 28px 24px;
+          overflow-x: hidden;
+        }
+
+        @media (max-width: 768px) {
+          .pr-layout {
+            flex-direction: column;
+          }
+          .pr-sidebar {
+            width: 100%;
+            border-right: none;
+            border-bottom: 1px solid rgba(128,128,128,0.18);
+          }
+          .pr-header {
+            padding: 10px 16px;
+          }
+          .pr-content {
+            padding: 0 16px 24px;
+          }
+          .pr-notif-dropdown {
+            width: 300px;
+          }
+        }
+      `}</style>
+
+      {/* Боковое меню */}
+      <aside className="pr-sidebar">
+        <div>
+          <Link to="/" className="pr-brand" title="На главную">
+            <BookOpen size={26} />
+            <div>
+              <div className="pr-brand-title">Bookly</div>
+              <div className="pr-brand-sub">{t('nav.subtitle')}</div>
+            </div>
+          </Link>
+
+          <nav className="pr-nav">
+            <Link to="/" style={navItemStyle(isActive('/'))}>
+              <Library size={20} />
+              {t('nav.library')}
+            </Link>
+
+            <Link to="/profile" style={navItemStyle(isActive('/profile'))}>
+              <User size={20} />
+              {t('nav.profile')}
+            </Link>
+
+            <Link to="/settings" style={navItemStyle(isActive('/settings'))}>
+              <Settings size={20} />
+              {t('nav.settings')}
+            </Link>
+          </nav>
+        </div>
+
+        <div className="pr-footer">
+          <div className="pr-lang-row">
+            {[
+              { code: 'ru', label: 'RU' },
+              { code: 'en', label: 'EN' },
+              { code: 'zh', label: '中文' },
+            ].map((item) => (
+              <button
+                key={item.code}
+                type="button"
+                className={`pr-lang-btn ${lang === item.code ? 'active' : ''}`}
+                onClick={() => setLang(item.code)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <button type="button" className="pr-logout" onClick={handleLogout}>
+            <LogOut size={16} />
+            {t('nav.logout')}
+          </button>
+        </div>
+      </aside>
+
+      {/* Правая часть */}
+      <div className="pr-main">
+        <header className="pr-header">
+          <div className="pr-header-right">
+            {/* Колокольчик + выпадающий список уведомлений */}
+            <div className="pr-bell-wrap" ref={bellWrapRef}>
+              <button
+                type="button"
+                className={`pr-icon-btn ${
+                  !notificationsEnabled
+                    ? 'muted'
+                    : unreadCount > 0
+                    ? 'active'
+                    : ''
+                }`}
+                onClick={handleBellClick}
+                title={ui.notifications}
+                aria-label={ui.notifications}
+              >
+                {!notificationsEnabled ? (
+                  <BellOff size={21} strokeWidth={2} />
+                ) : unreadCount > 0 ? (
+                  <BellRing size={21} strokeWidth={2} />
+                ) : (
+                  <Bell size={21} strokeWidth={2} />
+                )}
+                {notificationsEnabled && unreadCount > 0 && (
+                  <span className="pr-badge">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {dropdownOpen && (
+                <div
+                  className="pr-notif-dropdown"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="pr-notif-head">
+                    <span>{ui.notifications}</span>
+                    <div className="pr-notif-head-actions">
+                      {notificationsEnabled && unreadCount > 0 && (
+                        <button
+                          type="button"
+                          className="pr-notif-small-btn"
+                          onClick={handleMarkAll}
+                          title={ui.markAll}
+                        >
+                          <CheckCheck size={16} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="pr-notif-small-btn"
+                        onClick={handleToggleEnable}
+                      >
+                        {notificationsEnabled ? ui.disable : ui.enable}
+                      </button>
+                    </div>
+                  </div>
+
+                  {!notificationsEnabled ? (
+                    <div className="pr-notif-empty">
+                      {ui.disabled}
+                      <div style={{ marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="export-btn"
+                          onClick={handleToggleEnable}
+                        >
+                          {ui.enable}
+                        </button>
+                      </div>
+                    </div>
+                  ) : notifications.length === 0 ? (
+                    <div className="pr-notif-empty">{ui.empty}</div>
+                  ) : (
+                    <div className="pr-notif-list">
+                      {notifications.map((n) => {
+                        const title =
+                          n.type === 'received'
+                            ? ui.receivedTitle
+                            : 'Уведомление';
+                        return (
+                          <button
+                            type="button"
+                            key={n.id}
+                            className={`pr-notif-item ${
+                              n.read ? '' : 'unread'
+                            }`}
+                            onClick={() => handleNotificationClick(n)}
+                          >
+                            {n.bookCover ? (
+                              <img
+                                src={n.bookCover}
+                                alt={n.bookTitle}
+                                className="pr-notif-cover"
+                              />
+                            ) : (
+                              <div className="pr-notif-cover">📚</div>
+                            )}
+                            <div className="pr-notif-body">
+                              <div className="pr-notif-title">
+                                {!n.read && <span className="pr-notif-dot" />}
+                                {title}
+                              </div>
+                              <div className="pr-notif-book">
+                                «{n.bookTitle || 'Без названия'}»
+                                {n.bookAuthor ? ` — ${n.bookAuthor}` : ''}
+                              </div>
+                              <div className="pr-notif-meta">
+                                {ui.from}: {n.giverName || 'Пользователь'}
+                                {n.returnDate
+                                  ? ` · ${ui.until}: ${formatDate(
+                                      n.returnDate
+                                    )}`
+                                  : ''}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Аватар -> профиль */}
+            <Link
+              to="/profile"
+              className="pr-avatar-btn"
+              title="Профиль"
+              aria-label="Профиль"
+            >
+              {avatarUrl ? (
+                <img src={avatarUrl} alt="avatar" />
+              ) : (
+                <span>{initial}</span>
+              )}
+            </Link>
+          </div>
+        </header>
+
+        <main className="pr-content">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }
+
+export default ProtectedRoute;

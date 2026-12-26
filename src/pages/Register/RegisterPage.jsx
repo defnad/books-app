@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import { useUser } from '../../context/UserContext';
+import { useTranslation } from '../../i18n/LanguageContext';
 import './RegisterPage.css';
 
-const API_BASE = 'https://books-solaris.sherstde.ru/api';
+const API_BASE = import.meta.env.DEV
+  ? '/api'
+  : 'https://books-solaris.sherstde.ru/api';
 
 const formatUsername = (value) => {
   const withoutAt = String(value || '').replace(/^@+/, '');
@@ -56,6 +59,7 @@ const Register = () => {
 
   const [, setCookie] = useCookies(['userName', 'userEmail', 'userUsername']);
   const { updateUser } = useUser();
+  const { t } = useTranslation();
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -73,19 +77,25 @@ const Register = () => {
     const value = formData.username.trim();
 
     if (usernameLength(value) < 3) {
-      setUsernameError('После @ должно быть минимум 3 английские буквы');
+      setUsernameError(
+        t('settings.usernameShort', 'После @ должно быть минимум 3 английские буквы')
+      );
       return;
     }
 
     const taken = await checkUsernameTaken(value);
-    setUsernameError(taken ? 'Этот юз уже занят' : '');
+    setUsernameError(
+      taken ? t('settings.usernameTaken', 'Этот юз уже занят') : ''
+    );
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (usernameLength(formData.username) < 3) {
-      setUsernameError('После @ должно быть минимум 3 английские буквы');
+      setUsernameError(
+        t('settings.usernameShort', 'После @ должно быть минимум 3 английские буквы')
+      );
       return;
     }
     if (usernameError) return;
@@ -96,7 +106,7 @@ const Register = () => {
     try {
       const taken = await checkUsernameTaken(formData.username);
       if (taken) {
-        setUsernameError('Этот юз уже занят');
+        setUsernameError(t('settings.usernameTaken', 'Этот юз уже занят'));
         setLoading(false);
         return;
       }
@@ -115,8 +125,8 @@ const Register = () => {
         if (!response.ok) {
           const msg = String(data.message || data.error || '');
           if (response.status === 409 || /username|already|занят|exists/i.test(msg)) {
-            setUsernameError(msg || 'Этот юз уже занят');
-            throw new Error(msg || 'Этот юз уже занят');
+            setUsernameError(msg || t('settings.usernameTaken', 'Этот юз уже занят'));
+            throw new Error(msg || t('settings.usernameTaken', 'Этот юз уже занят'));
           }
           throw new Error(msg || 'Ошибка регистрации');
         }
@@ -136,7 +146,7 @@ const Register = () => {
             username: userUsername,
           });
 
-          alert('Регистрация успешна! Теперь войдите.');
+          alert(t('register.success', 'Регистрация успешна! Теперь войдите.'));
           navigate('/login');
           return;
         }
@@ -156,7 +166,7 @@ const Register = () => {
         username: userUsername,
       });
 
-      alert('Регистрация успешна! Теперь войдите.');
+      alert(t('register.success', 'Регистрация успешна! Теперь войдите.'));
       navigate('/login');
     } catch (err) {
       setError(err.message);
@@ -168,7 +178,7 @@ const Register = () => {
   return (
     <div className="registration-container">
       <form className="registration-form" onSubmit={handleSubmit}>
-        <h2>Регистрация</h2>
+        <h2>{t('register.title', 'Регистрация')}</h2>
         {error && (
           <p style={{ color: 'red', textAlign: 'center', marginBottom: '10px' }}>
             {error}
@@ -176,7 +186,7 @@ const Register = () => {
         )}
 
         <div className="input-group">
-          <label htmlFor="email">Электронная почта</label>
+          <label htmlFor="email">{t('register.email', 'Электронная почта')}</label>
           <input
             type="email"
             id="email"
@@ -189,12 +199,12 @@ const Register = () => {
         </div>
 
         <div className="input-group">
-          <label htmlFor="name">Имя</label>
+          <label htmlFor="name">{t('register.name', 'Имя')}</label>
           <input
             type="text"
             id="name"
             name="name"
-            placeholder="Ваше имя"
+            placeholder={t('settings.userNamePlaceholder', 'Ваше имя')}
             required
             value={formData.name}
             onChange={handleChange}
@@ -202,7 +212,7 @@ const Register = () => {
         </div>
 
         <div className="input-group">
-          <label htmlFor="username">Юз (username)</label>
+          <label htmlFor="username">{t('register.username', 'Юз (username)')}</label>
           <input
             type="text"
             id="username"
@@ -220,17 +230,17 @@ const Register = () => {
             </div>
           )}
           <div style={{ fontSize: '12px', opacity: 0.7, marginTop: '4px' }}>
-            Только английские буквы, @ ставится автоматически
+            {t('settings.usernameHint', 'Только английские буквы, @ ставится автоматически')}
           </div>
         </div>
 
         <div className="input-group">
-          <label htmlFor="password">Пароль</label>
+          <label htmlFor="password">{t('register.password', 'Пароль')}</label>
           <input
             type="password"
             id="password"
             name="password"
-            placeholder="Минимум 6 символов"
+            placeholder={t('settings.passwordPlaceholder', 'Минимум 6 символов')}
             required
             minLength={6}
             value={formData.password}
@@ -243,11 +253,12 @@ const Register = () => {
           className="submit-btn"
           disabled={loading || Boolean(usernameError)}
         >
-          {loading ? 'Отправка...' : 'Зарегистрироваться'}
+          {loading ? t('register.loading', 'Отправка...') : t('register.submit', 'Зарегистрироваться')}
         </button>
 
         <p className="login-link">
-          Уже есть аккаунт? <Link to="/login">Войти</Link>
+          {t('register.hasAccount', 'Уже есть аккаунт?')}{' '}
+          <Link to="/login">{t('register.loginLink', 'Войти')}</Link>
         </p>
       </form>
     </div>

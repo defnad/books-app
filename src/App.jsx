@@ -8,7 +8,6 @@ import { ProtectedRoute } from './components/ProtectedRoute/ProtectedRoute';
 
 import { CatalogPage } from './pages/Catalog/CatalogPage';
 import { BookPage } from './pages/Book/BookPage';
-import { ProfilePage } from './pages/Profile/ProfilePage';
 import { SettingsPage } from './pages/Settings/SettingsPage';
 import { AddBookPage } from './pages/AddBook/AddBookPage';
 import LoginPage from './pages/Login/LoginPage';
@@ -51,14 +50,7 @@ function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
 
-      <Route
-        element={
-          <ProtectedRoute
-            searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
-          />
-        }
-      >
+      <Route element={<ProtectedRoute />}>
         <Route
           path="/"
           element={
@@ -85,12 +77,14 @@ function App() {
             <EditBookPage books={books} onUpdateBook={wrappedUpdateBook} />
           }
         />
+
+        {/* Свой профиль теперь тоже через UserProfilePage */}
         <Route
           path="/profile"
-          element={
-            <ProfilePage books={books} onUpdateBook={wrappedUpdateBook} />
-          }
+          element={<UserProfilePage books={books} />}
         />
+
+        {/* Профиль другого пользователя */}
         <Route
           path="/user/:id"
           element={<UserProfilePage books={books} />}

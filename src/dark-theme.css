@@ -130,18 +130,44 @@ body.dark-theme .tab-btn:hover {
 html.dark-theme .tab-btn.active,
 body.dark-theme .tab-btn.active {
   background: var(--accent) !important;
-  color: #fff !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
   border-color: var(--accent) !important;
 }
 
 /* ===== КНОПКИ ===== */
 html.dark-theme .add-book-btn,
 body.dark-theme .add-book-btn,
+html.dark-theme a.add-book-btn,
+body.dark-theme a.add-book-btn,
+html.dark-theme button.add-book-btn,
+body.dark-theme button.add-book-btn,
 html.dark-theme .save-btn,
 body.dark-theme .save-btn {
   background: linear-gradient(135deg, #6366f1, #7c3aed) !important;
-  color: #fff !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
   border: none !important;
+  text-decoration: none !important;
+  box-shadow: 0 6px 18px rgba(99, 102, 241, 0.3) !important;
+}
+
+/* Иконка «+» и любые SVG внутри фиолетовых кнопок — только белый stroke, без filter */
+html.dark-theme .add-book-btn svg,
+body.dark-theme .add-book-btn svg,
+html.dark-theme .add-book-btn svg *,
+body.dark-theme .add-book-btn svg *,
+html.dark-theme .save-btn svg,
+body.dark-theme .save-btn svg,
+html.dark-theme .submit-btn svg,
+body.dark-theme .submit-btn svg,
+html.dark-theme .give-btn-submit svg,
+body.dark-theme .give-btn-submit svg {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+  fill: none !important;
+  filter: none !important;
+  opacity: 1 !important;
 }
 
 html.dark-theme .export-btn,
@@ -300,4 +326,66 @@ body.dark-theme ::-webkit-scrollbar-thumb {
 html.dark-theme ::-webkit-scrollbar-thumb:hover,
 body.dark-theme ::-webkit-scrollbar-thumb:hover {
   background: #3f4760;
+}
+/* ===== Плюсик в кнопке «Добавить книгу»: убираем чёрный фон/рамку вокруг ===== */
+html.dark-theme .add-book-btn,
+body.dark-theme .add-book-btn,
+html.dark-theme a.add-book-btn,
+body.dark-theme a.add-book-btn,
+html.dark-theme button.add-book-btn,
+body.dark-theme button.add-book-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(135deg, #6366f1, #7c3aed) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: 0 6px 18px rgba(99, 102, 241, 0.35) !important;
+  text-decoration: none !important;
+}
+
+html.dark-theme .add-book-btn svg,
+body.dark-theme .add-book-btn svg,
+html.dark-theme .add-book-btn svg *,
+body.dark-theme .add-book-btn svg *,
+html.dark-theme .add-book-btn .lucide,
+body.dark-theme .add-book-btn .lucide,
+html.dark-theme .add-book-btn .lucide-plus,
+body.dark-theme .add-book-btn .lucide-plus,
+html.dark-theme .plus-icon,
+body.dark-theme .plus-icon,
+html.dark-theme .plus-icon svg,
+body.dark-theme .plus-icon svg,
+html.dark-theme .plus-icon svg *,
+body.dark-theme .plus-icon svg *,
+html.dark-theme .add-placeholder-content svg,
+body.dark-theme .add-placeholder-content svg {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+  fill: none !important;
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+html.dark-theme .add-book-btn::before,
+body.dark-theme .add-book-btn::before,
+html.dark-theme .add-book-btn::after,
+body.dark-theme .add-book-btn::after,
+html.dark-theme .plus-icon::before,
+body.dark-theme .plus-icon::before,
+html.dark-theme .plus-icon::after,
+body.dark-theme .plus-icon::after {
+  content: none !important;
+  display: none !important;
+  background: transparent !important;
+  border: none !important;
 }
