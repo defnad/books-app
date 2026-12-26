@@ -1,21 +1,40 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
-import { ArrowLeft, BookOpen, User as UserIcon, Mail, Library, RefreshCw } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookOpen,
+  User as UserIcon,
+  Mail,
+  Library,
+  RefreshCw,
+} from 'lucide-react';
 
-const API_BASE = import.meta.env.DEV ? '/api' : 'https://books-solaris.sherstde.ru/api';
+const API_BASE = import.meta.env.DEV
+  ? '/api'
+  : 'https://books-solaris.sherstde.ru/api';
+
+const COVERS_KEY = 'bookCovers';
 
 const getHandle = (user) => {
-  const raw = String(user?.username || user?.login || user?.name || user?.user_name || '').trim();
+  const raw = String(
+    user?.username || user?.login || user?.name || user?.user_name || ''
+  ).trim();
   if (!raw) return '@unknown';
   return raw.startsWith('@') ? raw : `@${raw}`;
 };
 
 const getDisplayName = (user) =>
-  user?.name || user?.user_name || user?.username || user?.login || 'Пользователь';
+  user?.name ||
+  user?.user_name ||
+  user?.username ||
+  user?.login ||
+  'Пользователь';
 
 const getInitial = (user) => {
-  const raw = String(getDisplayName(user) || user?.email || '?').trim().replace(/^@+/, '');
+  const raw = String(getDisplayName(user) || user?.email || '?')
+    .trim()
+    .replace(/^@+/, '');
   return raw ? raw.charAt(0).toUpperCase() : '?';
 };
 
@@ -34,15 +53,52 @@ const extractUsers = (data) => {
   return [];
 };
 
-const isOwnedBy = (book, uid) => String(book?.owner_id ?? book?.user_id ?? '') === String(uid);
-const isGivenBy = (book, uid) => Boolean(book?.is_taken) && isOwnedBy(book, uid);
-const isGivenTo = (book, uid) => Boolean(book?.is_borrowed) && !isOwnedBy(book, uid);
+const readCoverCache = () => {
+  try {
+    const raw = localStorage.getItem(COVERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const titleKey = (title, author) =>
+  `${String(title || '').trim().toLowerCase()}__${String(
+    author || ''
+  )
+    .trim()
+    .toLowerCase()}`;
+
+const extractCoverFromBook = (b) =>
+  b?.cover || b?.image || b?.cover_url || b?.image_url || '';
+
+const resolveCover = (book, cache) => {
+  const direct = extractCoverFromBook(book);
+  if (direct) return direct;
+  if (book?.id != null && cache[String(book.id)]) return cache[String(book.id)];
+  const tk = titleKey(book?.title, book?.author);
+  if (book?.title && cache[tk]) return cache[tk];
+  return '';
+};
+
+const isOwnedBy = (book, uid) =>
+  String(book?.owner_id ?? book?.user_id ?? '') === String(uid);
+
+const isGivenBy = (book, uid) =>
+  Boolean(book?.is_taken) && isOwnedBy(book, uid);
+
+const isGivenTo = (book, uid) =>
+  Boolean(book?.is_borrowed) && !isOwnedBy(book, uid);
+
 const isShelfBook = (book) => !book?.is_taken && !book?.is_borrowed;
 
 const extractRecipientLabel = (book) => {
   const parts = [];
   if (book?.given_to_username) parts.push(book.given_to_username);
-  if (book?.given_to_name && book.given_to_name !== book.given_to_username) parts.push(book.given_to_name);
+  if (book?.given_to_name && book.given_to_name !== book.given_to_username) {
+    parts.push(book.given_to_name);
+  }
   if (book?.given_to_email) parts.push(`(${book.given_to_email})`);
   return parts.join(' ');
 };
@@ -68,6 +124,8 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
   const loadProfile = useCallback(async () => {
     setLoading(true);
     try {
+      const coverCache = readCoverCache();
+
       const [booksRes, sharesRes, usersRes] = await Promise.all([
         fetch(`${API_BASE}/books`, { headers }),
         fetch(`${API_BASE}/shares`, { headers }),
@@ -83,13 +141,19 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
       const allUsers = extractUsers(usersData);
 
       const userMap = {};
-      allUsers.forEach((u) => { userMap[u.id] = u; });
+      allUsers.forEach((u) => {
+        userMap[u.id] = u;
+      });
 
-      const foundUser = allUsers.find((u) => String(u.id) === String(targetId)) || null;
-      setUserInfo(foundUser);
+      const foundUser =
+        allUsers.find((u) => String(u.id) === String(targetId)) || null;
+      setUserInfo((prev) => ({ ...(prev || {}), ...(foundUser || {}) }));
 
       const bookMap = {};
-      allBooks.forEach((b) => { bookMap[b.id] = { ...b }; });
+      allBooks.forEach((b) => {
+        const cover = resolveCover(b, coverCache);
+        bookMap[b.id] = { ...b, cover };
+      });
 
       allShares.forEach((share) => {
         const book = bookMap[share.book_id];
@@ -99,7 +163,9 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
           book.is_taken = true;
           book.given_to_id = share.taker_id;
           const taker = userMap[share.taker_id];
-          book.given_to_username = taker ? `@${taker.name}` : `@user${share.taker_id}`;
+          book.given_to_username = taker
+            ? `@${taker.name}`
+            : `@user${share.taker_id}`;
           book.given_to_name = taker ? taker.name : '';
           book.given_to_email = taker ? taker.email : '';
           book.return_date = share.final_date || '';
@@ -110,7 +176,9 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
           book.is_borrowed = true;
           book.borrowed_from_id = share.giver_id;
           const giver = userMap[share.giver_id];
-          book.borrowed_from_username = giver ? `@${giver.name}` : `@user${share.giver_id}`;
+          book.borrowed_from_username = giver
+            ? `@${giver.name}`
+            : `@user${share.giver_id}`;
           book.borrowed_from_name = giver ? giver.name : '';
           book.return_date = share.final_date || '';
           book.share_id = share.id;
@@ -120,15 +188,18 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
       const visible = Object.values(bookMap).filter(
         (b) => b.owner_id === Number(targetId) || b.is_borrowed
       );
+
       setBooks(visible);
     } catch (e) {
-      console.error(e);
+      console.error('Ошибка загрузки профиля:', e);
     } finally {
       setLoading(false);
     }
   }, [targetId, sessionId]);
 
-  useEffect(() => { loadProfile(); }, [loadProfile]);
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   useEffect(() => {
     const onFocus = () => loadProfile();
@@ -137,22 +208,52 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
   }, [loadProfile]);
 
   const sourceBooks = useMemo(() => {
-    if (isSelf && Array.isArray(ownBooksFromContext) && ownBooksFromContext.length > 0) {
-      return ownBooksFromContext;
-    }
-    return books;
-  }, [isSelf, ownBooksFromContext, books]);
+    const base =
+      isSelf &&
+      Array.isArray(ownBooksFromContext) &&
+      ownBooksFromContext.length > 0
+        ? ownBooksFromContext
+        : books;
 
-  const shelfBooks = useMemo(() => sourceBooks.filter((b) => isShelfBook(b)), [sourceBooks]);
-  const givenBooks = useMemo(() => sourceBooks.filter((b) => isGivenBy(b, targetId)), [sourceBooks, targetId]);
-  const borrowedBooks = useMemo(() => sourceBooks.filter((b) => isGivenTo(b, targetId)), [sourceBooks, targetId]);
+    const coverCache = readCoverCache();
+
+    return base
+      .filter((b) => {
+        if (!b) return false;
+        const owned =
+          String(b.owner_id ?? b.user_id ?? '') === String(targetId);
+        const givenTo = String(b.given_to_id ?? '') === String(targetId);
+        return owned || givenTo || isGivenTo(b, targetId);
+      })
+      .map((b) => ({
+        ...b,
+        cover: resolveCover(b, coverCache),
+      }));
+  }, [isSelf, ownBooksFromContext, books, targetId]);
+
+  const shelfBooks = useMemo(
+    () => sourceBooks.filter((b) => isShelfBook(b)),
+    [sourceBooks]
+  );
+  const givenBooks = useMemo(
+    () => sourceBooks.filter((b) => isGivenBy(b, targetId)),
+    [sourceBooks, targetId]
+  );
+  const borrowedBooks = useMemo(
+    () => sourceBooks.filter((b) => isGivenTo(b, targetId)),
+    [sourceBooks, targetId]
+  );
 
   const filteredBooks = useMemo(() => {
     switch (activeFilter) {
-      case 'shelf': return shelfBooks;
-      case 'given': return givenBooks;
-      case 'borrowed': return borrowedBooks;
-      default: return sourceBooks;
+      case 'shelf':
+        return shelfBooks;
+      case 'given':
+        return givenBooks;
+      case 'borrowed':
+        return borrowedBooks;
+      default:
+        return sourceBooks;
     }
   }, [activeFilter, sourceBooks, shelfBooks, givenBooks, borrowedBooks]);
 
@@ -163,53 +264,184 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
   };
 
   const badgeStyle = (cls) => {
-    if (cls === 'given') return { background: 'rgba(245,158,11,0.18)', color: '#d97706' };
-    if (cls === 'borrowed') return { background: 'rgba(99,102,241,0.18)', color: '#6366f1' };
+    if (cls === 'given') {
+      return { background: 'rgba(245,158,11,0.18)', color: '#d97706' };
+    }
+    if (cls === 'borrowed') {
+      return { background: 'rgba(99,102,241,0.18)', color: '#6366f1' };
+    }
     return { background: 'rgba(34,197,94,0.16)', color: '#16a34a' };
   };
 
   return (
     <div style={{ maxWidth: 1100, margin: '0 auto', padding: '20px 16px 48px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 18 }}>
-        <button type="button" onClick={() => navigate(-1)} style={{ padding: '9px 16px', borderRadius: 10, border: '1px solid #ccc', background: 'transparent', cursor: 'pointer' }}>
-          <ArrowLeft size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} /> Назад
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          marginBottom: 18,
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          style={{
+            padding: '9px 16px',
+            borderRadius: 10,
+            border: '1px solid #ccc',
+            background: 'transparent',
+            cursor: 'pointer',
+          }}
+        >
+          <ArrowLeft
+            size={18}
+            style={{ verticalAlign: 'middle', marginRight: 6 }}
+          />{' '}
+          Назад
         </button>
-        <button type="button" onClick={loadProfile} disabled={loading} style={{ padding: '9px 16px', borderRadius: 10, border: '1px solid #ccc', background: 'transparent', cursor: 'pointer' }}>
-          <RefreshCw size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} /> {loading ? 'Загрузка...' : 'Обновить'}
+        <button
+          type="button"
+          onClick={loadProfile}
+          disabled={loading}
+          style={{
+            padding: '9px 16px',
+            borderRadius: 10,
+            border: '1px solid #ccc',
+            background: 'transparent',
+            cursor: 'pointer',
+          }}
+        >
+          <RefreshCw
+            size={16}
+            style={{ verticalAlign: 'middle', marginRight: 6 }}
+          />{' '}
+          {loading ? 'Загрузка...' : 'Обновить'}
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: 20, alignItems: 'center', padding: 24, borderRadius: 20, background: 'var(--bg-card, #fff)', border: '1px solid rgba(128,128,128,0.2)', marginBottom: 18 }}>
-        <div style={{ width: 96, height: 96, borderRadius: '50%', background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', color: '#fff', fontSize: 36, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
-          {userInfo?.avatar ? <img src={userInfo.avatar} alt="avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : getInitial(userInfo)}
+      <div
+        style={{
+          display: 'flex',
+          gap: 20,
+          alignItems: 'center',
+          padding: 24,
+          borderRadius: 20,
+          background: 'var(--bg-card, #fff)',
+          border: '1px solid rgba(128,128,128,0.2)',
+          marginBottom: 18,
+        }}
+      >
+        <div
+          style={{
+            width: 96,
+            height: 96,
+            borderRadius: '50%',
+            background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+            color: '#fff',
+            fontSize: 36,
+            fontWeight: 800,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            flexShrink: 0,
+          }}
+        >
+          {userInfo?.avatar ? (
+            <img
+              src={userInfo.avatar}
+              alt="avatar"
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          ) : (
+            getInitial(userInfo)
+          )}
         </div>
         <div style={{ flex: 1 }}>
-          <h1 style={{ margin: '0 0 8px', fontSize: 26, fontWeight: 800 }}>{getDisplayName(userInfo)}</h1>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 14, opacity: 0.85 }}>
+          <h1 style={{ margin: '0 0 8px', fontSize: 26, fontWeight: 800 }}>
+            {getDisplayName(userInfo)}
+          </h1>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 14,
+              fontSize: 14,
+              opacity: 0.85,
+            }}
+          >
             <span>{getHandle(userInfo)}</span>
-            {userInfo?.email && <span><Mail size={15} style={{ verticalAlign: 'middle' }} /> {userInfo.email}</span>}
-            <span><UserIcon size={15} style={{ verticalAlign: 'middle' }} /> ID: {getUserId(userInfo) ?? targetId}</span>
+            {userInfo?.email && (
+              <span>
+                <Mail size={15} style={{ verticalAlign: 'middle' }} />{' '}
+                {userInfo.email}
+              </span>
+            )}
+            <span>
+              <UserIcon size={15} style={{ verticalAlign: 'middle' }} /> ID:{' '}
+              {getUserId(userInfo) ?? targetId}
+            </span>
           </div>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 18 }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+          gap: 12,
+          marginBottom: 18,
+        }}
+      >
         {[
           { label: 'Всего книг', value: sourceBooks.length },
           { label: 'На полке', value: shelfBooks.length },
           { label: 'Отдано', value: givenBooks.length },
           { label: 'Взято', value: borrowedBooks.length },
         ].map((s) => (
-          <div key={s.label} style={{ padding: '14px 16px', borderRadius: 16, background: 'var(--bg-card, #fff)', border: '1px solid rgba(128,128,128,0.2)' }}>
+          <div
+            key={s.label}
+            style={{
+              padding: '14px 16px',
+              borderRadius: 16,
+              background: 'var(--bg-card, #fff)',
+              border: '1px solid rgba(128,128,128,0.2)',
+            }}
+          >
             <div style={{ fontSize: 24, fontWeight: 800 }}>{s.value}</div>
             <div style={{ fontSize: 13, opacity: 0.75 }}>{s.label}</div>
           </div>
         ))}
       </div>
 
-      <div style={{ padding: 24, borderRadius: 20, background: 'var(--bg-card, #fff)', border: '1px solid rgba(128,128,128,0.2)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
-          <h2 style={{ margin: 0, fontSize: 19, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div
+        style={{
+          padding: 24,
+          borderRadius: 20,
+          background: 'var(--bg-card, #fff)',
+          border: '1px solid rgba(128,128,128,0.2)',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+            marginBottom: 16,
+          }}
+        >
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 19,
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
             <Library size={20} /> Книги пользователя ({filteredBooks.length})
           </h2>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -219,7 +451,22 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
               { key: 'given', label: `Отдано (${givenBooks.length})` },
               { key: 'borrowed', label: `Взято (${borrowedBooks.length})` },
             ].map((f) => (
-              <button key={f.key} type="button" onClick={() => setActiveFilter(f.key)} style={{ padding: '6px 12px', borderRadius: 999, border: '1px solid rgba(128,128,128,0.25)', background: activeFilter === f.key ? '#6366f1' : 'transparent', color: activeFilter === f.key ? '#fff' : 'inherit', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setActiveFilter(f.key)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  border: '1px solid rgba(128,128,128,0.25)',
+                  background:
+                    activeFilter === f.key ? '#6366f1' : 'transparent',
+                  color: activeFilter === f.key ? '#fff' : 'inherit',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: 13,
+                }}
+              >
                 {f.label}
               </button>
             ))}
@@ -227,31 +474,122 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
         </div>
 
         {loading && sourceBooks.length === 0 ? (
-          <p style={{ textAlign: 'center', padding: 36, opacity: 0.75 }}>Загружаем профиль и книги...</p>
+          <p style={{ textAlign: 'center', padding: 36, opacity: 0.75 }}>
+            Загружаем профиль и книги...
+          </p>
         ) : filteredBooks.length === 0 ? (
           <p style={{ textAlign: 'center', padding: 36, opacity: 0.75 }}>
-            {sourceBooks.length === 0 ? 'У этого пользователя пока нет книг.' : 'В этой категории нет книг.'}
+            {sourceBooks.length === 0
+              ? 'У этого пользователя пока нет книг.'
+              : 'В этой категории нет книг.'}
           </p>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 18 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+              gap: 18,
+            }}
+          >
             {filteredBooks.map((book) => {
               const st = statusOf(book);
+              const cover =
+                book.cover ||
+                book.image ||
+                book.cover_url ||
+                book.image_url ||
+                '';
               const recipient = extractRecipientLabel(book);
-              const owner = book.borrowed_from_username || book.borrowed_from_name || (book.owner_id != null ? `@user${book.owner_id}` : '');
+              const owner =
+                book.borrowed_from_username ||
+                book.borrowed_from_name ||
+                (book.owner_id != null ? `@user${book.owner_id}` : '');
               const showOwner = st.cls === 'borrowed' && owner;
 
               return (
-                <div key={book.id} style={{ padding: 12, borderRadius: 16, background: 'rgba(128,128,128,0.07)', border: '1px solid rgba(128,128,128,0.15)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ width: '100%', height: 210, borderRadius: 10, background: 'rgba(128,128,128,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <BookOpen size={34} />
-                  </div>
-                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{book.title || 'Без названия'}</h3>
-                  {book.author && <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>{book.author}</p>}
-                  {st.cls === 'given' && recipient && <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>Кому: {recipient}</p>}
-                  {showOwner && <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>От: {owner}</p>}
-                  {book.is_taken && book.return_date && <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>До: {formatDate(book.return_date)}</p>}
-                  {book.is_borrowed && book.return_date && <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>До: {formatDate(book.return_date)}</p>}
-                  <span style={{ alignSelf: 'flex-start', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 999, ...badgeStyle(st.cls) }}>{st.text}</span>
+                <div
+                  key={book.id}
+                  style={{
+                    padding: 12,
+                    borderRadius: 16,
+                    background: 'rgba(128,128,128,0.07)',
+                    border: '1px solid rgba(128,128,128,0.15)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  {cover ? (
+                    <img
+                      src={cover}
+                      alt={book.title}
+                      style={{
+                        width: '100%',
+                        height: 210,
+                        objectFit: 'cover',
+                        borderRadius: 10,
+                        display: 'block',
+                      }}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: '100%',
+                        height: 210,
+                        borderRadius: 10,
+                        background: 'rgba(128,128,128,0.15)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <BookOpen size={34} />
+                    </div>
+                  )}
+
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+                    {book.title || 'Без названия'}
+                  </h3>
+
+                  {book.author && (
+                    <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>
+                      {book.author}
+                    </p>
+                  )}
+
+                  {st.cls === 'given' && recipient && (
+                    <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
+                      Кому: {recipient}
+                    </p>
+                  )}
+
+                  {showOwner && (
+                    <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
+                      От: {owner}
+                    </p>
+                  )}
+
+                  {(book.is_taken || book.is_borrowed) && book.return_date && (
+                    <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
+                      До: {formatDate(book.return_date)}
+                    </p>
+                  )}
+
+                  <span
+                    style={{
+                      alignSelf: 'flex-start',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '3px 9px',
+                      borderRadius: 999,
+                      ...badgeStyle(st.cls),
+                    }}
+                  >
+                    {st.text}
+                  </span>
                 </div>
               );
             })}

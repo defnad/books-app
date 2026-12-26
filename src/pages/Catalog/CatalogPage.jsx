@@ -338,6 +338,9 @@ export function CatalogPage({
     const borrowed = isBorrowedByMe(book);
     const given = owned && Boolean(book.is_taken);
 
+    const cover =
+      book.cover || book.image || book.cover_url || book.image_url || '';
+
     let statusText = t('catalog.statusMy', 'У меня');
     let statusClass = 'status-badge my-status';
 
@@ -365,18 +368,30 @@ export function CatalogPage({
     return (
       <Link to={`/book/${book.id}`} key={book.id} className="book-card-link">
         <div className="book-card">
+          {/* ✅ ОБЛОЖКА: картинка или заглушка */}
           <div className="book-cover-wrapper">
-            <div
-              className="book-cover"
-              style={{
-                background: 'rgba(128,128,128,0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <BookOpen size={34} />
-            </div>
+            {cover ? (
+              <img
+                src={cover}
+                alt={book.title}
+                className="book-cover"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+              />
+            ) : (
+              <div
+                className="book-cover"
+                style={{
+                  background: 'rgba(128,128,128,0.15)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <BookOpen size={34} />
+              </div>
+            )}
           </div>
 
           <div className="book-info">

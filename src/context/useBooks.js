@@ -5,6 +5,8 @@ const API_BASE = import.meta.env.DEV
   ? '/api'
   : 'https://books-solaris.sherstde.ru/api';
 
+const COVERS_KEY = 'bookCovers';
+
 // ===== УВЕДОМЛЕНИЯ =====
 const readRaw = (key) => {
   try {
@@ -55,6 +57,75 @@ export const removeBookNotifications = (userId, bookId) => {
 export function syncGivenBooks() {
   return false;
 }
+
+// ===== КЭШ ОБЛОЖЕК =====
+const readCoverCache = () => {
+  try {
+    const raw = localStorage.getItem(COVERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const writeCoverCache = (cache) => {
+  try {
+    localStorage.setItem(COVERS_KEY, JSON.stringify(cache));
+  } catch {}
+};
+
+const titleKey = (title, author) =>
+  `${String(title || '').trim().toLowerCase()}__${String(author || '').trim().toLowerCase()}`;
+
+const extractCoverFromBook = (b) =>
+  b?.cover || b?.image || b?.cover_url || b?.image_url || '';
+
+// Собираем обложки из старых localStorage-записей books_* и books_all
+const collectLegacyCovers = () => {
+  const cache = readCoverCache();
+  let changed = false;
+
+  const scanList = (list) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((b) => {
+      if (!b || typeof b !== 'object') return;
+      const cover = extractCoverFromBook(b);
+      if (!cover) return;
+      if (b.id != null && cache[String(b.id)] !== cover) {
+        cache[String(b.id)] = cover;
+        changed = true;
+      }
+      const tk = titleKey(b.title, b.author);
+      if (b.title && cache[tk] !== cover) {
+        cache[tk] = cover;
+        changed = true;
+      }
+    });
+  };
+
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.startsWith('books_') || k === 'books_all') {
+        scanList(readRaw(k));
+      }
+    }
+  } catch {}
+
+  if (changed) writeCoverCache(cache);
+  return cache;
+};
+
+const resolveCover = (book, cache) => {
+  const direct = extractCoverFromBook(book);
+  if (direct) return direct;
+  if (book?.id != null && cache[String(book.id)]) return cache[String(book.id)];
+  const tk = titleKey(book?.title, book?.author);
+  if (book?.title && cache[tk]) return cache[tk];
+  return '';
+};
 
 // ===== Создание уведомлений о взятых книгах =====
 const syncBorrowedNotifications = (books, uid) => {
@@ -123,6 +194,8 @@ export function useBooks(userId) {
     setLoading(true);
 
     try {
+      const coverCache = collectLegacyCovers();
+
       const [booksRes, sharesRes, usersRes] = await Promise.all([
         fetch(`${API_BASE}/books`, { headers }),
         fetch(`${API_BASE}/shares`, { headers }),
@@ -144,7 +217,12 @@ export function useBooks(userId) {
 
       const bookMap = {};
       allBooks.forEach((b) => {
-        bookMap[b.id] = { ...b };
+        const cover = resolveCover(b, coverCache);
+        if (cover) {
+          coverCache[String(b.id)] = cover;
+          coverCache[titleKey(b.title, b.author)] = cover;
+        }
+        bookMap[b.id] = { ...b, cover };
       });
 
       allShares.forEach((share) => {
@@ -172,6 +250,8 @@ export function useBooks(userId) {
           book.share_id = share.id;
         }
       });
+
+      writeCoverCache(coverCache);
 
       const visible = Object.values(bookMap).filter(
         (b) => b.owner_id === Number(effectiveUserId) || b.is_borrowed
@@ -202,22 +282,46 @@ export function useBooks(userId) {
   }, [loadBooks, effectiveUserId]);
 
   const handleAddBook = async (newBook) => {
-    const payload = {
+    const cover = extractCoverFromBook(newBook);
+
+    const basePayload = {
       title: newBook.title || '',
       author: newBook.author || '',
-      release_year: Number(newBook.year) || 0,
+      release_year: Number(newBook.year || newBook.release_year) || 0,
     };
 
+    let saved = null;
     try {
-      const res = await fetch(`${API_BASE}/book`, {
+      let res = await fetch(`${API_BASE}/book`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...basePayload, cover, image: cover }),
       });
-      if (res.ok) await loadBooks();
+
+      if (!res.ok) {
+        // Если бэкенд не принимает поле cover — отправляем без него
+        res = await fetch(`${API_BASE}/book`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify(basePayload),
+        });
+      }
+
+      if (res.ok) {
+        saved = await res.json().catch(() => null);
+      }
     } catch (e) {
       console.error(e);
     }
+
+    const cache = readCoverCache();
+    if (cover) {
+      if (saved?.id != null) cache[String(saved.id)] = cover;
+      cache[titleKey(basePayload.title, basePayload.author)] = cover;
+      writeCoverCache(cache);
+    }
+
+    await loadBooks();
   };
 
   const handleDeleteBook = async (id) => {
@@ -235,6 +339,17 @@ export function useBooks(userId) {
 
   const handleUpdateBook = async (id, updates = {}) => {
     const book = books.find((b) => String(b.id) === String(id));
+
+    // Сохраняем новую обложку, если её меняли
+    if (updates.cover || updates.image) {
+      const cover = extractCoverFromBook(updates);
+      const cache = readCoverCache();
+      cache[String(id)] = cover;
+      if (book?.title) {
+        cache[titleKey(updates.title || book.title, updates.author || book.author)] = cover;
+      }
+      writeCoverCache(cache);
+    }
 
     // Отдача книги
     if (updates.is_taken === true && updates.given_to_id) {
