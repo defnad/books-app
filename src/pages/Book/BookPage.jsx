@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
-import { ArrowLeft, BookOpen, Gift, Undo2, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Gift,
+  Undo2,
+  Trash2,
+} from 'lucide-react';
 import { GiveBookModal } from '../Catalog/GiveBookModal';
 
 const formatDate = (iso) => {
@@ -23,7 +29,14 @@ export function BookPage({ books = [], onUpdateBook, onDeleteBook }) {
 
   if (!book) {
     return (
-      <div style={{ maxWidth: 600, margin: '40px auto', padding: 24, textAlign: 'center' }}>
+      <div
+        style={{
+          maxWidth: 600,
+          margin: '40px auto',
+          padding: 24,
+          textAlign: 'center',
+        }}
+      >
         <h2>Книга не найдена</h2>
         <button
           onClick={() => navigate('/')}
@@ -42,8 +55,11 @@ export function BookPage({ books = [], onUpdateBook, onDeleteBook }) {
     );
   }
 
-  const cover = book.cover || book.image || book.cover_url || book.image_url || '';
-  const isOwnedByMe = String(book.owner_id ?? book.user_id ?? '') === String(currentUserId);
+  const cover =
+    book.cover || book.image || book.cover_url || book.image_url || '';
+
+  const isOwnedByMe =
+    String(book.owner_id ?? book.user_id ?? '') === String(currentUserId);
   const isGivenByMe = isOwnedByMe && Boolean(book.is_taken);
   const isBorrowedByMe = Boolean(book.is_borrowed) && !isOwnedByMe;
   const canGive = isOwnedByMe && !book.is_taken && !book.is_borrowed;
@@ -63,8 +79,12 @@ export function BookPage({ books = [], onUpdateBook, onDeleteBook }) {
   };
 
   const recipient =
-    book.given_to_username || book.given_to_name || book.given_to_email || '';
-  const owner = book.borrowed_from_username || book.borrowed_from_name || '';
+    book.given_to_username ||
+    book.given_to_name ||
+    book.given_to_email ||
+    '';
+  const owner =
+    book.borrowed_from_username || book.borrowed_from_name || '';
 
   let statusText = 'На полке';
   let statusBg = 'rgba(34,197,94,0.16)';
@@ -189,7 +209,14 @@ export function BookPage({ books = [], onUpdateBook, onDeleteBook }) {
             </p>
           )}
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 20 }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: 10,
+              flexWrap: 'wrap',
+              marginTop: 20,
+            }}
+          >
             {canGive && (
               <button
                 type="button"
