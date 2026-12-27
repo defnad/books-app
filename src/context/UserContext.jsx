@@ -7,18 +7,19 @@ const API_BASE = import.meta.env.DEV
   ? '/api'
   : 'https://books-solaris.sherstde.ru/api';
 
-export const normalizeAvatarUrl = (val) => {
+// Отбрасывает нерабочие blob:-ссылки (умирают после F5)
+export const sanitizeAvatar = (val) => {
   if (!val) return '';
   if (typeof val === 'object') {
     val = val.url || val.path || val.src || '';
   }
-  let s = String(val).trim();
+  const s = String(val).trim();
   if (!s) return '';
+  if (s.startsWith('blob:')) return '';
   if (
     s.startsWith('data:image') ||
     s.startsWith('http://') ||
-    s.startsWith('https://') ||
-    s.startsWith('blob:')
+    s.startsWith('https://')
   ) {
     return s;
   }
@@ -41,7 +42,20 @@ export const extractAvatar = (u) => {
     u.profile_photo ||
     u.picture ||
     '';
-  return normalizeAvatarUrl(raw);
+  return sanitizeAvatar(raw);
+};
+
+const cleanLegacyBlobs = () => {
+  try {
+    ['profileAvatar', 'userProfile', 'usersCache'].forEach((k) => {
+      const val = localStorage.getItem(k);
+      if (val && val.includes('blob:')) {
+        localStorage.removeItem(k);
+      }
+    });
+  } catch {
+    // ignore
+  }
 };
 
 export function UserProvider({ children }) {
@@ -54,10 +68,11 @@ export function UserProvider({ children }) {
   ]);
 
   const [user, setUser] = useState(() => {
+    cleanLegacyBlobs();
     try {
       const saved = localStorage.getItem('userProfile');
       const parsed = saved ? JSON.parse(saved) : {};
-      const av = normalizeAvatarUrl(
+      const av = sanitizeAvatar(
         parsed.avatar_url ||
           parsed.avatar ||
           localStorage.getItem('profileAvatar') ||
@@ -93,14 +108,11 @@ export function UserProvider({ children }) {
       const next = { ...prev, ...updates };
       const av =
         extractAvatar(updates) ||
-        normalizeAvatarUrl(updates.avatar_url || updates.avatar) ||
-        next.avatar_url ||
-        next.avatar ||
+        sanitizeAvatar(updates.avatar_url || updates.avatar) ||
+        sanitizeAvatar(next.avatar_url || next.avatar) ||
         '';
-      if (av) {
-        next.avatar = av;
-        next.avatar_url = av;
-      }
+      next.avatar = av;
+      next.avatar_url = av;
       try {
         localStorage.setItem('userProfile', JSON.stringify(next));
         if (next.name) localStorage.setItem('profileName', next.name);
@@ -108,6 +120,7 @@ export function UserProvider({ children }) {
         if (next.username)
           localStorage.setItem('profileUsername', next.username);
         if (av) localStorage.setItem('profileAvatar', av);
+        else localStorage.removeItem('profileAvatar');
       } catch {
         // ignore
       }
@@ -123,55 +136,45 @@ export function UserProvider({ children }) {
       : {};
 
     try {
-      let me = null;
-
       const res = await fetch(`${API_BASE}/users`, { headers });
-      if (res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : data.users || [];
-        try {
-          localStorage.setItem('usersCache', JSON.stringify(list));
-        } catch {
-          // ignore
-        }
-        me = list.find(
-          (u) => String(u.id ?? u.user_id ?? u.userId) === String(uid)
-        );
+      if (!res.ok) return;
+
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : data.users || [];
+      try {
+        localStorage.setItem('usersCache', JSON.stringify(list));
+      } catch {
+        // ignore
       }
 
-      if (!me) {
-        const res2 = await fetch(`${API_BASE}/user/${uid}`, { headers });
-        if (res2.ok) {
-          const d = await res2.json();
-          me = d.user || d;
-        }
-      }
+      const me = list.find(
+        (u) => String(u.id ?? u.user_id ?? u.userId) === String(uid)
+      );
+      if (!me) return;
 
-      if (me) {
-        const av = extractAvatar(me);
-        updateUser({
-          id: me.id ?? me.user_id ?? uid,
-          name:
-            me.name ||
-            me.user_name ||
-            cookies.userName ||
-            localStorage.getItem('profileName') ||
-            '',
-          email:
-            me.email ||
-            cookies.userEmail ||
-            localStorage.getItem('profileEmail') ||
-            '',
-          username:
-            me.username ||
-            me.login ||
-            me.name ||
-            cookies.userUsername ||
-            localStorage.getItem('profileUsername') ||
-            '',
-          ...(av ? { avatar: av, avatar_url: av } : {}),
-        });
-      }
+      const av = extractAvatar(me);
+      updateUser({
+        id: me.id ?? me.user_id ?? uid,
+        name:
+          me.name ||
+          me.user_name ||
+          cookies.userName ||
+          localStorage.getItem('profileName') ||
+          '',
+        email:
+          me.email ||
+          cookies.userEmail ||
+          localStorage.getItem('profileEmail') ||
+          '',
+        username:
+          me.username ||
+          me.login ||
+          me.name ||
+          cookies.userUsername ||
+          localStorage.getItem('profileUsername') ||
+          '',
+        ...(av ? { avatar: av, avatar_url: av } : {}),
+      });
     } catch {
       // ignore
     }

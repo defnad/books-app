@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useCookies } from 'react-cookie';
+import { extractAvatar } from './UserContext';
 
 const API_BASE = import.meta.env.DEV
   ? '/api'
@@ -24,9 +25,7 @@ export const writeNotifications = (userId, list) => {
   if (!userId && userId !== 0) return;
   try {
     localStorage.setItem(`notifications_${userId}`, JSON.stringify(list));
-    window.dispatchEvent(
-      new CustomEvent('notifications-updated', { detail: { userId } })
-    );
+    window.dispatchEvent(new CustomEvent('notifications-updated', { detail: { userId } }));
     window.dispatchEvent(new Event('storage'));
   } catch {
     // ignore
@@ -61,32 +60,6 @@ export function syncGivenBooks() {
 
 const extractCover = (book) =>
   book?.cover_url || book?.cover || book?.image || book?.image_url || '';
-
-const avOf = (u) => {
-  if (!u) return '';
-  const raw =
-    u.avatar_url ||
-    u.avatarUrl ||
-    u.avatar ||
-    u.photo_url ||
-    u.photo ||
-    u.image_url ||
-    u.image ||
-    u.avatar_path ||
-    '';
-  if (!raw) return '';
-  const s = String(raw).trim();
-  if (!s) return '';
-  if (
-    s.startsWith('data:image') ||
-    s.startsWith('http://') ||
-    s.startsWith('https://') ||
-    s.startsWith('blob:')
-  )
-    return s;
-  if (s.startsWith('/')) return `https://books-solaris.sherstde.ru${s}`;
-  return `https://books-solaris.sherstde.ru/${s}`;
-};
 
 export function useBooks(userId) {
   const [cookies] = useCookies(['sessionId', 'userId']);
@@ -144,12 +117,10 @@ export function useBooks(userId) {
           book.is_taken = true;
           book.given_to_id = share.taker_id;
           const taker = userMap[share.taker_id];
-          book.given_to_username = taker
-            ? `@${taker.name}`
-            : `@user${share.taker_id}`;
+          book.given_to_username = taker ? `@${taker.name}` : `@user${share.taker_id}`;
           book.given_to_name = taker ? taker.name : '';
           book.given_to_email = taker ? taker.email : '';
-          book.given_to_avatar = avOf(taker);
+          book.given_to_avatar = extractAvatar(taker);
           book.return_date = share.final_date || '';
           book.share_id = share.id;
         }
@@ -158,11 +129,9 @@ export function useBooks(userId) {
           book.is_borrowed = true;
           book.borrowed_from_id = share.giver_id;
           const giver = userMap[share.giver_id];
-          book.borrowed_from_username = giver
-            ? `@${giver.name}`
-            : `@user${share.giver_id}`;
+          book.borrowed_from_username = giver ? `@${giver.name}` : `@user${share.giver_id}`;
           book.borrowed_from_name = giver ? giver.name : '';
-          book.borrowed_from_avatar = avOf(giver);
+          book.borrowed_from_avatar = extractAvatar(giver);
           book.return_date = share.final_date || '';
           book.share_id = share.id;
         }
@@ -270,15 +239,12 @@ export function useBooks(userId) {
     const payload = {};
     if (updates.title !== undefined) payload.title = updates.title;
     if (updates.author !== undefined) payload.author = updates.author;
-    if (updates.year !== undefined)
-      payload.release_year = Number(updates.year) || 0;
+    if (updates.year !== undefined) payload.release_year = Number(updates.year) || 0;
     if (updates.cover !== undefined) payload.cover_url = updates.cover;
     if (updates.language !== undefined) payload.language = updates.language;
     if (updates.genre !== undefined) payload.genre = updates.genre;
-    if (updates.pages !== undefined)
-      payload.pages = updates.pages ? Number(updates.pages) : undefined;
-    if (updates.description !== undefined)
-      payload.description = updates.description;
+    if (updates.pages !== undefined) payload.pages = updates.pages ? Number(updates.pages) : undefined;
+    if (updates.description !== undefined) payload.description = updates.description;
 
     if (Object.keys(payload).length > 0) {
       try {
