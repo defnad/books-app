@@ -14,8 +14,6 @@ const API_BASE = import.meta.env.DEV
   ? '/api'
   : 'https://books-solaris.sherstde.ru/api';
 
-const COVERS_KEY = 'bookCovers';
-
 const getHandle = (user) => {
   const raw = String(
     user?.username || user?.login || user?.name || user?.user_name || ''
@@ -38,6 +36,8 @@ const getInitial = (user) => {
   return raw ? raw.charAt(0).toUpperCase() : '?';
 };
 
+const getUserAvatar = (u) => u?.avatar_url || u?.avatar || '';
+
 const getUserId = (u) => u?.id ?? u?.user_id ?? u?.userId;
 
 const formatDate = (iso) => {
@@ -51,35 +51,6 @@ const extractUsers = (data) => {
   if (Array.isArray(data)) return data;
   if (data && Array.isArray(data.users)) return data.users;
   return [];
-};
-
-const readCoverCache = () => {
-  try {
-    const raw = localStorage.getItem(COVERS_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-
-const titleKey = (title, author) =>
-  `${String(title || '').trim().toLowerCase()}__${String(
-    author || ''
-  )
-    .trim()
-    .toLowerCase()}`;
-
-const extractCoverFromBook = (b) =>
-  b?.cover || b?.image || b?.cover_url || b?.image_url || '';
-
-const resolveCover = (book, cache) => {
-  const direct = extractCoverFromBook(book);
-  if (direct) return direct;
-  if (book?.id != null && cache[String(book.id)]) return cache[String(book.id)];
-  const tk = titleKey(book?.title, book?.author);
-  if (book?.title && cache[tk]) return cache[tk];
-  return '';
 };
 
 const isOwnedBy = (book, uid) =>
@@ -103,6 +74,26 @@ const extractRecipientLabel = (book) => {
   return parts.join(' ');
 };
 
+const MiniAvatar = ({ src, size = 16 }) => {
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt=""
+      style={{
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        objectFit: 'cover',
+        display: 'inline-block',
+        verticalAlign: 'middle',
+        marginRight: 5,
+        flexShrink: 0,
+      }}
+    />
+  );
+};
+
 export function UserProfilePage({ books: ownBooksFromContext = [] }) {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -124,8 +115,6 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
   const loadProfile = useCallback(async () => {
     setLoading(true);
     try {
-      const coverCache = readCoverCache();
-
       const [booksRes, sharesRes, usersRes] = await Promise.all([
         fetch(`${API_BASE}/books`, { headers }),
         fetch(`${API_BASE}/shares`, { headers }),
@@ -140,6 +129,12 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
       const allShares = sharesData.shares || [];
       const allUsers = extractUsers(usersData);
 
+      try {
+        localStorage.setItem('usersCache', JSON.stringify(allUsers));
+      } catch {
+        // ignore
+      }
+
       const userMap = {};
       allUsers.forEach((u) => {
         userMap[u.id] = u;
@@ -147,12 +142,28 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
 
       const foundUser =
         allUsers.find((u) => String(u.id) === String(targetId)) || null;
-      setUserInfo((prev) => ({ ...(prev || {}), ...(foundUser || {}) }));
+
+      setUserInfo((prev) => ({
+        ...(prev || {}),
+        ...(foundUser || {}),
+      }));
 
       const bookMap = {};
       allBooks.forEach((b) => {
-        const cover = resolveCover(b, coverCache);
-        bookMap[b.id] = { ...b, cover };
+        const cover =
+          b.cover ||
+          b.image ||
+          b.cover_url ||
+          b.image_url ||
+          '';
+        bookMap[b.id] = {
+          ...b,
+          cover,
+          language: b.language || '',
+          genre: b.genre || '',
+          description: b.description || '',
+          pages: b.pages || '',
+        };
       });
 
       allShares.forEach((share) => {
@@ -168,6 +179,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
             : `@user${share.taker_id}`;
           book.given_to_name = taker ? taker.name : '';
           book.given_to_email = taker ? taker.email : '';
+          book.given_to_avatar = getUserAvatar(taker);
           book.return_date = share.final_date || '';
           book.share_id = share.id;
         }
@@ -180,6 +192,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
             ? `@${giver.name}`
             : `@user${share.giver_id}`;
           book.borrowed_from_name = giver ? giver.name : '';
+          book.borrowed_from_avatar = getUserAvatar(giver);
           book.return_date = share.final_date || '';
           book.share_id = share.id;
         }
@@ -215,20 +228,13 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
         ? ownBooksFromContext
         : books;
 
-    const coverCache = readCoverCache();
-
-    return base
-      .filter((b) => {
-        if (!b) return false;
-        const owned =
-          String(b.owner_id ?? b.user_id ?? '') === String(targetId);
-        const givenTo = String(b.given_to_id ?? '') === String(targetId);
-        return owned || givenTo || isGivenTo(b, targetId);
-      })
-      .map((b) => ({
-        ...b,
-        cover: resolveCover(b, coverCache),
-      }));
+    return base.filter((b) => {
+      if (!b) return false;
+      const owned =
+        String(b.owner_id ?? b.user_id ?? '') === String(targetId);
+      const givenTo = String(b.given_to_id ?? '') === String(targetId);
+      return owned || givenTo || isGivenTo(b, targetId);
+    });
   }, [isSelf, ownBooksFromContext, books, targetId]);
 
   const shelfBooks = useMemo(
@@ -273,8 +279,14 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
     return { background: 'rgba(34,197,94,0.16)', color: '#16a34a' };
   };
 
+  const profileAvatar =
+    getUserAvatar(userInfo) ||
+    (isSelf ? localStorage.getItem('profileAvatar') || '' : '');
+
   return (
-    <div style={{ maxWidth: 1100, margin: '0 auto', padding: '20px 16px 48px' }}>
+    <div
+      style={{ maxWidth: 1100, margin: '0 auto', padding: '20px 16px 48px' }}
+    >
       <div
         style={{
           display: 'flex',
@@ -319,6 +331,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
         </button>
       </div>
 
+      {/* Карточка профиля */}
       <div
         style={{
           display: 'flex',
@@ -336,7 +349,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
             width: 96,
             height: 96,
             borderRadius: '50%',
-            background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+            background: 'linear-gradient(135deg, #7c3aed, #a855f7)',
             color: '#fff',
             fontSize: 36,
             fontWeight: 800,
@@ -347,9 +360,9 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
             flexShrink: 0,
           }}
         >
-          {userInfo?.avatar ? (
+          {profileAvatar ? (
             <img
-              src={userInfo.avatar}
+              src={profileAvatar}
               alt="avatar"
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
@@ -385,6 +398,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
         </div>
       </div>
 
+      {/* Статистика */}
       <div
         style={{
           display: 'grid',
@@ -414,6 +428,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
         ))}
       </div>
 
+      {/* Книги */}
       <div
         style={{
           padding: 24,
@@ -460,7 +475,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
                   borderRadius: 999,
                   border: '1px solid rgba(128,128,128,0.25)',
                   background:
-                    activeFilter === f.key ? '#6366f1' : 'transparent',
+                    activeFilter === f.key ? '#7c3aed' : 'transparent',
                   color: activeFilter === f.key ? '#fff' : 'inherit',
                   cursor: 'pointer',
                   fontWeight: 600,
@@ -562,13 +577,17 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
 
                   {st.cls === 'given' && recipient && (
                     <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
-                      Кому: {recipient}
+                      Кому:{' '}
+                      <MiniAvatar src={book.given_to_avatar} size={16} />
+                      {recipient}
                     </p>
                   )}
 
                   {showOwner && (
                     <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
-                      От: {owner}
+                      От:{' '}
+                      <MiniAvatar src={book.borrowed_from_avatar} size={16} />
+                      {owner}
                     </p>
                   )}
 

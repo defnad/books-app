@@ -56,6 +56,19 @@ const UI = {
   },
 };
 
+const getAvatarById = (id) => {
+  if (id == null) return '';
+  try {
+    const raw = localStorage.getItem('usersCache');
+    const list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return '';
+    const u = list.find((x) => String(x.id) === String(id));
+    return u?.avatar_url || u?.avatar || '';
+  } catch {
+    return '';
+  }
+};
+
 export function ProtectedRoute() {
   const [cookies, , removeCookie] = useCookies([
     'isAuth',
@@ -142,7 +155,10 @@ export function ProtectedRoute() {
     localStorage.getItem('profileName') ||
     '';
   const avatarUrl =
-    user?.avatar || localStorage.getItem('profileAvatar') || '';
+    user?.avatar_url ||
+    user?.avatar ||
+    localStorage.getItem('profileAvatar') ||
+    '';
   const initial =
     (displayName || cookies.userEmail || '?')
       .trim()
@@ -256,14 +272,12 @@ export function ProtectedRoute() {
           opacity: 0.7;
         }
 
-        /* === ПУНКТЫ МЕНЮ === */
         .pr-nav {
           display: flex;
           flex-direction: column;
           gap: 6px;
         }
 
-        /* Неактивный пункт — светлая тема */
         .pr-nav-link {
           display: flex !important;
           align-items: center !important;
@@ -286,7 +300,6 @@ export function ProtectedRoute() {
           background: rgba(128,128,128,0.14) !important;
         }
 
-        /* Активный пункт — светлая тема: фиолетовый на светло-фиолетовом */
         .pr-nav-link.active,
         .pr-nav-link.active:hover {
           background: #ede9fe !important;
@@ -300,7 +313,6 @@ export function ProtectedRoute() {
           stroke: #6d28d9 !important;
         }
 
-        /* Тёмная тема — неактивный */
         body.dark-theme .pr-nav-link,
         html.dark-theme .pr-nav-link {
           color: #e5e7eb !important;
@@ -317,7 +329,6 @@ export function ProtectedRoute() {
           background: rgba(255,255,255,0.06) !important;
         }
 
-        /* Тёмная тема — активный: белый текст на фиолетовом */
         body.dark-theme .pr-nav-link.active,
         html.dark-theme .pr-nav-link.active,
         body.dark-theme .pr-nav-link.active:hover,
@@ -539,6 +550,14 @@ export function ProtectedRoute() {
         }
         .pr-notif-item.unread {
           background: rgba(124, 58, 237, 0.08);
+        }
+        .pr-notif-avatar {
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          object-fit: cover;
+          flex-shrink: 0;
+          background: rgba(128,128,128,0.18);
         }
         .pr-notif-cover {
           width: 40px;
@@ -794,6 +813,10 @@ export function ProtectedRoute() {
                           n.type === 'received'
                             ? ui.receivedTitle
                             : 'Уведомление';
+
+                        const giverAvatar =
+                          n.giverAvatar || getAvatarById(n.giverId);
+
                         return (
                           <button
                             type="button"
@@ -803,7 +826,13 @@ export function ProtectedRoute() {
                             }`}
                             onClick={() => handleNotificationClick(n)}
                           >
-                            {n.bookCover ? (
+                            {giverAvatar ? (
+                              <img
+                                src={giverAvatar}
+                                alt={n.giverName || ''}
+                                className="pr-notif-avatar"
+                              />
+                            ) : n.bookCover ? (
                               <img
                                 src={n.bookCover}
                                 alt={n.bookTitle}
@@ -812,6 +841,7 @@ export function ProtectedRoute() {
                             ) : (
                               <div className="pr-notif-cover">📚</div>
                             )}
+
                             <div className="pr-notif-body">
                               <div className="pr-notif-title">
                                 {!n.read && <span className="pr-notif-dot" />}
