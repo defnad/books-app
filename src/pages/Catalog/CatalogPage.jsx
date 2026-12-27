@@ -159,6 +159,7 @@ export function CatalogPage({
     }
   }, [location.state]);
 
+  // === Классификация книг ===
   const isOwnedByMe = (book) =>
     String(book?.owner_id ?? book?.user_id ?? '') === String(currentUserId);
 
@@ -169,14 +170,15 @@ export function CatalogPage({
 
   const isOnShelf = (book) => !book?.is_taken && !book?.is_borrowed;
 
-  const myCount = books.filter((b) => isOnShelf(b)).length;
+  // Счётчики: «Мои книги» = все книги, «Отдано» = отданные, «Взято» = взятые
+  const myCount = books.length;
   const givenCount = books.filter((b) => isGivenByMe(b)).length;
   const takenCount = books.filter((b) => isBorrowedByMe(b)).length;
 
   const query = searchQuery.toLowerCase().trim();
 
   const filteredBooks = books.filter((book) => {
-    if (activeTab === 'my' && !isOnShelf(book)) return false;
+    // «Мои книги» — показываем ВСЕ книги пользователя (свои + отданные + взятые)
     if (activeTab === 'given' && !isGivenByMe(book)) return false;
     if (activeTab === 'taken' && !isBorrowedByMe(book)) return false;
 
@@ -224,23 +226,25 @@ export function CatalogPage({
 
   const handleConfirmDelete = () => {
     if (!bookToDelete) return;
-    const bookId = bookToDelete.id;
+
+    const book = bookToDelete;
+    const owned = isOwnedByMe(book);
+    const borrowed = isBorrowedByMe(book);
+    const given = owned && Boolean(book.is_taken);
 
     const originalConfirm = window.confirm;
     window.confirm = () => true;
 
-    if (activeTab === 'my') {
-      if (onDeleteBook) onDeleteBook(bookId);
-    } else if (activeTab === 'given') {
-      onUpdateBook(bookId, {
+    if (borrowed || given) {
+      // Взятые или отданные — вернуть, а не удалить
+      onUpdateBook(book.id, {
         is_taken: false,
-        share_id: bookToDelete?.share_id,
-      });
-    } else if (activeTab === 'taken') {
-      onUpdateBook(bookId, {
         is_borrowed: false,
-        share_id: bookToDelete?.share_id,
+        share_id: book.share_id,
       });
+    } else if (owned && onDeleteBook) {
+      // Своя книга на полке — удалить
+      onDeleteBook(book.id);
     }
 
     window.confirm = originalConfirm;
