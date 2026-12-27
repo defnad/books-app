@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import {
@@ -9,8 +9,9 @@ import {
   Library,
   RefreshCw,
   Plus,
+  Camera,
 } from 'lucide-react';
-import { extractAvatar } from '../context/UserContext';
+import { useUser, extractAvatar, sanitizeAvatar } from '../context/UserContext';
 
 const API_BASE = import.meta.env.DEV
   ? '/api'
@@ -96,6 +97,34 @@ const MiniAvatar = ({ src, size = 16 }) => {
   );
 };
 
+const fileToResizedDataUrl = (file, maxSize = 256, quality = 0.78) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxSize || height > maxSize) {
+          const ratio = Math.min(maxSize / width, maxSize / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
 export function UserProfilePage({
   books: ownBooksFromContext = [],
   onAddBook,
@@ -107,6 +136,8 @@ export function UserProfilePage({
   const sessionId = cookies.sessionId;
   const currentUserId = cookies.userId;
 
+  const { user: currentUser, updateUser } = useUser();
+
   const targetId = id || currentUserId;
   const isSelf = !id || String(targetId) === String(currentUserId);
 
@@ -114,6 +145,9 @@ export function UserProfilePage({
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('all');
+  const [avatarUploading, setAvatarUploading] = useState(false);
+
+  const fileInputRef = useRef(null);
 
   const headers = sessionId ? { SessionID: sessionId } : {};
 
@@ -152,6 +186,19 @@ export function UserProfilePage({
         ...(prev || {}),
         ...(foundUser || {}),
       }));
+
+      // Если это свой профиль и аватар пришёл с сервера — обновим контекст
+      if (isSelf && foundUser) {
+        const av = extractAvatar(foundUser);
+        if (av && av !== (currentUser?.avatar || '')) {
+          updateUser({ avatar: av, avatar_url: av });
+          try {
+            localStorage.setItem('profileAvatar', av);
+          } catch {
+            // ignore
+          }
+        }
+      }
 
       const bookMap = {};
       allBooks.forEach((b) => {
@@ -214,7 +261,8 @@ export function UserProfilePage({
     } finally {
       setLoading(false);
     }
-  }, [targetId, sessionId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetId, sessionId, isSelf]);
 
   useEffect(() => {
     loadProfile();
@@ -285,9 +333,112 @@ export function UserProfilePage({
     return { background: 'rgba(34,197,94,0.16)', color: '#16a34a' };
   };
 
-  const profileAvatar =
+  const profileAvatar = sanitizeAvatar(
     getUserAvatar(userInfo) ||
-    (isSelf ? localStorage.getItem('profileAvatar') || '' : '');
+      (isSelf
+        ? currentUser?.avatar ||
+          currentUser?.avatar_url ||
+          localStorage.getItem('profileAvatar') ||
+          ''
+        : '')
+  );
+
+  const handleAvatarClick = () => {
+    if (!isSelf) return;
+    fileInputRef.current?.click();
+  };
+
+  const persistAvatarOnServer = async (dataUrl) => {
+    if (!currentUserId) return dataUrl;
+
+    const payload = { avatar_url: dataUrl, avatar: dataUrl };
+    const candidates = [
+      { url: `${API_BASE}/user/${currentUserId}`, method: 'PATCH' },
+      { url: `${API_BASE}/users/${currentUserId}`, method: 'PATCH' },
+    ];
+
+    for (const { url, method } of candidates) {
+      try {
+        const response = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(sessionId ? { SessionID: sessionId } : {}),
+          },
+          body: JSON.stringify(payload),
+        });
+        if (response.ok) {
+          const data = await response.json().catch(() => null);
+          return extractAvatar(data) || extractAvatar(data?.user) || dataUrl;
+        }
+        if (response.status === 404 || response.status === 405) continue;
+        break;
+      } catch {
+        // try next
+      }
+    }
+    return dataUrl;
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !isSelf) return;
+
+    setAvatarUploading(true);
+    try {
+      const dataUrl = await fileToResizedDataUrl(file);
+
+      // Мгновенно показываем новый аватар
+      setUserInfo((prev) => ({
+        ...(prev || {}),
+        avatar: dataUrl,
+        avatar_url: dataUrl,
+      }));
+      try {
+        localStorage.setItem('profileAvatar', dataUrl);
+      } catch {
+        // ignore
+      }
+      updateUser({ avatar: dataUrl, avatar_url: dataUrl });
+
+      // Обновляем кэш пользователей, чтобы мини-аватарки тоже поменялись
+      try {
+        const raw = localStorage.getItem('usersCache');
+        const list = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(list)) {
+          const next = list.map((u) =>
+            String(u.id ?? u.user_id) === String(currentUserId)
+              ? { ...u, avatar_url: dataUrl, avatar: dataUrl }
+              : u
+          );
+          localStorage.setItem('usersCache', JSON.stringify(next));
+        }
+      } catch {
+        // ignore
+      }
+
+      // Пытаемся сохранить на сервере
+      const saved = await persistAvatarOnServer(dataUrl);
+
+      setUserInfo((prev) => ({
+        ...(prev || {}),
+        avatar: saved,
+        avatar_url: saved,
+      }));
+      try {
+        localStorage.setItem('profileAvatar', saved);
+      } catch {
+        // ignore
+      }
+      updateUser({ avatar: saved, avatar_url: saved });
+      window.dispatchEvent(new Event('user-updated'));
+    } catch (err) {
+      console.error('Не удалось обработать аватар:', err);
+    } finally {
+      setAvatarUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   return (
     <div
@@ -337,6 +488,7 @@ export function UserProfilePage({
         </button>
       </div>
 
+      {/* Карточка профиля */}
       <div
         style={{
           display: 'flex',
@@ -350,7 +502,10 @@ export function UserProfilePage({
         }}
       >
         <div
+          onClick={handleAvatarClick}
+          title={isSelf ? 'Изменить фото профиля' : getDisplayName(userInfo)}
           style={{
+            position: 'relative',
             width: 96,
             height: 96,
             borderRadius: '50%',
@@ -363,19 +518,57 @@ export function UserProfilePage({
             justifyContent: 'center',
             overflow: 'hidden',
             flexShrink: 0,
+            cursor: isSelf ? 'pointer' : 'default',
           }}
         >
           {profileAvatar ? (
             <img
               src={profileAvatar}
               alt="avatar"
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+              }}
             />
           ) : (
             getInitial(userInfo)
           )}
+
+          {isSelf && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background:
+                  'linear-gradient(180deg, rgba(0,0,0,0.0) 40%, rgba(0,0,0,0.55) 100%)',
+                display: 'flex',
+                alignItems: 'flex-end',
+                justifyContent: 'center',
+                paddingBottom: 8,
+                opacity: avatarUploading ? 0.5 : 1,
+                transition: 'opacity 0.15s',
+              }}
+            >
+              <Camera size={18} color="#fff" />
+            </div>
+          )}
         </div>
-        <div style={{ flex: 1 }}>
+
+        {isSelf && (
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleFileChange}
+            style={{ display: 'none' }}
+          />
+        )}
+
+        <div style={{ flex: 1, minWidth: 0 }}>
           <h1 style={{ margin: '0 0 8px', fontSize: 26, fontWeight: 800 }}>
             {getDisplayName(userInfo)}
           </h1>
@@ -400,9 +593,35 @@ export function UserProfilePage({
               {getUserId(userInfo) ?? targetId}
             </span>
           </div>
+
+          {isSelf && (
+            <button
+              type="button"
+              onClick={handleAvatarClick}
+              disabled={avatarUploading}
+              style={{
+                marginTop: 10,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 12px',
+                borderRadius: 8,
+                border: '1px solid rgba(128,128,128,0.3)',
+                background: 'transparent',
+                color: 'inherit',
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: avatarUploading ? 'wait' : 'pointer',
+              }}
+            >
+              <Camera size={14} />{' '}
+              {avatarUploading ? 'Загрузка...' : 'Изменить фото'}
+            </button>
+          )}
         </div>
       </div>
 
+      {/* Статистика */}
       <div
         style={{
           display: 'grid',
@@ -432,6 +651,7 @@ export function UserProfilePage({
         ))}
       </div>
 
+      {/* Книги */}
       <div
         style={{
           padding: 24,
