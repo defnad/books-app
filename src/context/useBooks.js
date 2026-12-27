@@ -1,455 +1,276 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
 import { useCookies } from 'react-cookie';
-import {
-  ArrowLeft,
-  BookOpen,
-  Gift,
-  Undo2,
-  Trash2,
-  Plus,
-  Edit,
-} from 'lucide-react';
-import { GiveBookModal } from '../Catalog/GiveBookModal';
 
 const API_BASE = import.meta.env.DEV
   ? '/api'
   : 'https://books-solaris.sherstde.ru/api';
 
-const formatDate = (iso) => {
-  if (!iso) return '';
-  const parts = String(iso).split('-');
-  if (parts.length === 3) return `${parts[2]}.${parts[1]}.${parts[0]}`;
-  return iso;
-};
-
-const getUserLabel = (id) => {
-  if (id == null) return '';
+const readRaw = (key) => {
   try {
-    const raw = localStorage.getItem('usersCache');
-    const list = raw ? JSON.parse(raw) : [];
-    const u = list.find((x) => String(x.id) === String(id));
-    if (!u) return `@user${id}`;
-    const name = u.username || u.login || u.name || u.email || `user${id}`;
-    return name.startsWith('@') ? name : `@${name}`;
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return `@user${id}`;
+    return [];
   }
 };
 
-export function BookPage({ books = [], onUpdateBook, onDeleteBook, onAddBook }) {
-  const { id } = useParams();
-  const navigate = useNavigate();
+export const readNotifications = (userId) => {
+  if (!userId && userId !== 0) return [];
+  return readRaw(`notifications_${userId}`);
+};
+
+export const writeNotifications = (userId, list) => {
+  if (!userId && userId !== 0) return;
+  try {
+    localStorage.setItem(`notifications_${userId}`, JSON.stringify(list));
+    window.dispatchEvent(
+      new CustomEvent('notifications-updated', { detail: { userId } })
+    );
+    window.dispatchEvent(new Event('storage'));
+  } catch {
+    // ignore
+  }
+};
+
+export const markNotificationRead = (userId, notificationId) => {
+  const list = readNotifications(userId);
+  const next = list.map((n) =>
+    String(n.id) === String(notificationId) ? { ...n, read: true } : n
+  );
+  writeNotifications(userId, next);
+  return next;
+};
+
+export const markAllNotificationsRead = (userId) => {
+  const list = readNotifications(userId);
+  const next = list.map((n) => ({ ...n, read: true }));
+  writeNotifications(userId, next);
+  return next;
+};
+
+export const removeBookNotifications = (userId, bookId) => {
+  const list = readNotifications(userId);
+  const next = list.filter((n) => String(n.bookId) !== String(bookId));
+  if (next.length !== list.length) writeNotifications(userId, next);
+};
+
+export function syncGivenBooks() {
+  return false;
+}
+
+const extractCover = (book) =>
+  book?.cover_url || book?.cover || book?.image || book?.image_url || '';
+
+export function useBooks(userId) {
   const [cookies] = useCookies(['sessionId', 'userId']);
-  const currentUserId = cookies.userId;
+  const effectiveUserId = userId || cookies.userId;
   const sessionId = cookies.sessionId;
   const headers = sessionId ? { SessionID: sessionId } : {};
 
-  const [remoteBook, setRemoteBook] = useState(null);
-  const [loadingRemote, setLoadingRemote] = useState(false);
-  const [giveOpen, setGiveOpen] = useState(false);
+  const [books, setBooks] = useState([]);
+  const [loading, setLoading] = useState(false);
 
-  const localBook = useMemo(
-    () => books.find((b) => String(b.id) === String(id)) || null,
-    [books, id]
-  );
+  const loadBooks = useCallback(async () => {
+    if (!effectiveUserId) {
+      setBooks([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [booksRes, sharesRes, usersRes] = await Promise.all([
+        fetch(`${API_BASE}/books`, { headers }),
+        fetch(`${API_BASE}/shares`, { headers }),
+        fetch(`${API_BASE}/users`, { headers }),
+      ]);
 
-  // Если книги нет в контексте (чужая), подгружаем с сервера
-  useEffect(() => {
-    if (localBook) return;
-    if (!id) return;
+      const booksData = booksRes.ok ? await booksRes.json() : { books: [] };
+      const sharesData = sharesRes.ok ? await sharesRes.json() : { shares: [] };
+      const usersData = usersRes.ok ? await usersRes.json() : { users: [] };
 
-    let cancelled = false;
-    setLoadingRemote(true);
+      const allBooks = booksData.books || booksData.book || [];
+      const allShares = sharesData.shares || [];
+      const allUsers = usersData.users || [];
 
-    fetch(`${API_BASE}/books`, { headers })
-      .then((r) => (r.ok ? r.json() : { books: [] }))
-      .then((data) => {
-        if (cancelled) return;
-        const list = data.books || data.book || [];
-        const found = list.find((b) => String(b.id) === String(id));
-        if (found) {
-          const cover =
-            found.cover_url || found.cover || found.image || found.image_url || '';
-          setRemoteBook({ ...found, cover });
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoadingRemote(false);
+      const userMap = {};
+      allUsers.forEach((u) => {
+        userMap[u.id] = u;
       });
 
+      const bookMap = {};
+      allBooks.forEach((b) => {
+        bookMap[b.id] = {
+          ...b,
+          cover: extractCover(b),
+          language: b.language || '',
+          genre: b.genre || '',
+          description: b.description || '',
+          pages: b.pages || '',
+          year: b.year || b.release_year || '',
+        };
+      });
+
+      allShares.forEach((share) => {
+        const book = bookMap[share.book_id];
+        if (!book) return;
+
+        if (share.giver_id === Number(effectiveUserId)) {
+          book.is_taken = true;
+          book.given_to_id = share.taker_id;
+          const taker = userMap[share.taker_id];
+          book.given_to_username = taker
+            ? `@${taker.name}`
+            : `@user${share.taker_id}`;
+          book.given_to_name = taker ? taker.name : '';
+          book.given_to_email = taker ? taker.email : '';
+          book.given_to_avatar = taker?.avatar_url || taker?.avatar || '';
+          book.return_date = share.final_date || '';
+          book.share_id = share.id;
+        }
+
+        if (share.taker_id === Number(effectiveUserId)) {
+          book.is_borrowed = true;
+          book.borrowed_from_id = share.giver_id;
+          const giver = userMap[share.giver_id];
+          book.borrowed_from_username = giver
+            ? `@${giver.name}`
+            : `@user${share.giver_id}`;
+          book.borrowed_from_name = giver ? giver.name : '';
+          book.borrowed_from_avatar = giver?.avatar_url || giver?.avatar || '';
+          book.return_date = share.final_date || '';
+          book.share_id = share.id;
+        }
+      });
+
+      const visible = Object.values(bookMap).filter(
+        (b) => b.owner_id === Number(effectiveUserId) || b.is_borrowed
+      );
+
+      setBooks(visible);
+    } catch (e) {
+      console.error('Ошибка загрузки книг:', e);
+    } finally {
+      setLoading(false);
+    }
+  }, [effectiveUserId, sessionId]);
+
+  useEffect(() => {
+    loadBooks();
+  }, [loadBooks]);
+
+  useEffect(() => {
+    if (!effectiveUserId) return;
+    const timer = setInterval(loadBooks, 30000);
+    const onFocus = () => loadBooks();
+    window.addEventListener('focus', onFocus);
     return () => {
-      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
     };
-  }, [id, localBook, headers]);
+  }, [loadBooks, effectiveUserId]);
 
-  if (loadingRemote && !localBook && !remoteBook) {
-    return (
-      <div style={{ maxWidth: 900, margin: '40px auto', padding: 24 }}>
-        Загрузка...
-      </div>
-    );
-  }
-
-  const book = localBook || remoteBook;
-
-  if (!book) {
-    return (
-      <div
-        style={{
-          maxWidth: 600,
-          margin: '40px auto',
-          padding: 24,
-          textAlign: 'center',
-        }}
-      >
-        <h2>Книга не найдена</h2>
-        <button
-          onClick={() => navigate('/')}
-          style={{
-            marginTop: 16,
-            padding: '10px 18px',
-            borderRadius: 10,
-            border: '1px solid #ccc',
-            background: 'transparent',
-            cursor: 'pointer',
-          }}
-        >
-          Вернуться в каталог
-        </button>
-      </div>
-    );
-  }
-
-  const cover =
-    book.cover || book.cover_url || book.image || book.image_url || '';
-
-  const isOwnedByMe =
-    String(book.owner_id ?? book.user_id ?? '') === String(currentUserId);
-  const isGivenByMe = isOwnedByMe && Boolean(book.is_taken);
-  const isBorrowedByMe = Boolean(book.is_borrowed) && !isOwnedByMe;
-  const canGive = isOwnedByMe && !book.is_taken && !book.is_borrowed;
-  const canCopy = !isOwnedByMe;
-
-  const ownerId = book.owner_id ?? book.user_id;
-  const ownerLabel = ownerId != null ? getUserLabel(ownerId) : '';
-
-  let statusText = 'На полке';
-  let statusBg = 'rgba(34,197,94,0.16)';
-  let statusColor = '#16a34a';
-
-  if (isBorrowedByMe) {
-    statusText = 'Взята';
-    statusBg = 'rgba(99,102,241,0.18)';
-    statusColor = '#6366f1';
-  } else if (isGivenByMe) {
-    statusText = 'Отдана';
-    statusBg = 'rgba(245,158,11,0.18)';
-    statusColor = '#d97706';
-  } else if (!isOwnedByMe) {
-    statusText = 'Чужая книга';
-    statusBg = 'rgba(128,128,128,0.15)';
-    statusColor = '#6b7280';
-  }
-
-  const year = book.release_year || book.year || '';
-  const recipient =
-    book.given_to_username ||
-    book.given_to_name ||
-    book.given_to_email ||
-    '';
-  const giver =
-    book.borrowed_from_username || book.borrowed_from_name || '';
-
-  const handleReturn = () => {
-    onUpdateBook(book.id, {
-      is_taken: false,
-      is_borrowed: false,
-      share_id: book.share_id,
-    });
+  const handleAddBook = async (newBook) => {
+    const payload = {
+      title: newBook.title || '',
+      author: newBook.author || '',
+      release_year: Number(newBook.year || newBook.release_year) || 0,
+      cover_url: newBook.cover || newBook.cover_url || '',
+      language: newBook.language || '',
+      genre: newBook.genre || '',
+      pages: newBook.pages ? Number(newBook.pages) : undefined,
+      description: newBook.description || '',
+    };
+    try {
+      const res = await fetch(`${API_BASE}/book`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) await loadBooks();
+    } catch (e) {
+      console.error(e);
+    }
   };
 
-  const handleDelete = () => {
-    if (!onDeleteBook) return;
-    onDeleteBook(book.id);
-    navigate('/');
+  const handleDeleteBook = async (id) => {
+    if (!window.confirm('Вы уверены, что хотите удалить эту книгу?')) return;
+    try {
+      const res = await fetch(`${API_BASE}/book/${id}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (res.ok) await loadBooks();
+    } catch (e) {
+      console.error(e);
+    }
   };
 
-  const handleCopy = async () => {
-    if (!onAddBook) return;
-    await onAddBook({
-      title: book.title,
-      author: book.author,
-      year,
-      cover,
-      language: book.language || '',
-      genre: book.genre || '',
-      pages: book.pages || '',
-      description: book.description || '',
-    });
-    navigate('/');
+  const handleUpdateBook = async (id, updates = {}) => {
+    if (updates.is_taken === true && updates.given_to_id) {
+      try {
+        const res = await fetch(`${API_BASE}/share`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({
+            book_id: Number(id),
+            taker_id: Number(updates.given_to_id),
+            final_date: updates.return_date || null,
+          }),
+        });
+        if (res.ok) await loadBooks();
+      } catch (e) {
+        console.error(e);
+      }
+      return;
+    }
+
+    if (updates.is_taken === false || updates.is_borrowed === false) {
+      const shareId = updates.share_id;
+      if (shareId) {
+        try {
+          const res = await fetch(`${API_BASE}/return`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify({ share_id: Number(shareId) }),
+          });
+          if (res.ok) await loadBooks();
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      return;
+    }
+
+    const payload = {};
+    if (updates.title !== undefined) payload.title = updates.title;
+    if (updates.author !== undefined) payload.author = updates.author;
+    if (updates.year !== undefined) payload.release_year = Number(updates.year) || 0;
+    if (updates.cover !== undefined) payload.cover_url = updates.cover;
+    if (updates.language !== undefined) payload.language = updates.language;
+    if (updates.genre !== undefined) payload.genre = updates.genre;
+    if (updates.pages !== undefined) payload.pages = updates.pages ? Number(updates.pages) : undefined;
+    if (updates.description !== undefined) payload.description = updates.description;
+
+    if (Object.keys(payload).length > 0) {
+      try {
+        const res = await fetch(`${API_BASE}/book/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) await loadBooks();
+      } catch (e) {
+        console.error(e);
+      }
+    }
   };
 
-  return (
-    <div style={{ maxWidth: 900, margin: '0 auto', padding: '20px 16px 48px' }}>
-      <button
-        type="button"
-        onClick={() => navigate(-1)}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '9px 16px',
-          borderRadius: 10,
-          border: '1px solid #ccc',
-          background: 'transparent',
-          cursor: 'pointer',
-          marginBottom: 18,
-        }}
-      >
-        <ArrowLeft size={18} /> Назад
-      </button>
-
-      <div
-        style={{
-          display: 'flex',
-          gap: 24,
-          flexWrap: 'wrap',
-          padding: 24,
-          borderRadius: 20,
-          background: 'var(--bg-card, #fff)',
-          border: '1px solid rgba(128,128,128,0.2)',
-        }}
-      >
-        <div
-          style={{
-            width: 240,
-            height: 340,
-            borderRadius: 14,
-            background: 'rgba(128,128,128,0.15)',
-            overflow: 'hidden',
-            flexShrink: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {cover ? (
-            <img
-              src={cover}
-              alt={book.title}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-          ) : (
-            <BookOpen size={64} />
-          )}
-        </div>
-
-        <div style={{ flex: 1, minWidth: 240 }}>
-          <h1 style={{ margin: '0 0 8px', fontSize: 26, fontWeight: 800 }}>
-            {book.title || 'Без названия'}
-          </h1>
-
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '4px 10px',
-              borderRadius: 999,
-              fontSize: 12,
-              fontWeight: 700,
-              background: statusBg,
-              color: statusColor,
-              marginBottom: 14,
-            }}
-          >
-            {statusText}
-          </div>
-
-          {/* Все поля книги */}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              marginBottom: 16,
-              fontSize: 14,
-            }}
-          >
-            <p style={{ margin: 0 }}>
-              <strong>Автор:</strong> {book.author || '—'}
-            </p>
-            <p style={{ margin: 0 }}>
-              <strong>Год издания:</strong> {year || '—'}
-            </p>
-            <p style={{ margin: 0 }}>
-              <strong>Жанр:</strong> {book.genre || '—'}
-            </p>
-            <p style={{ margin: 0 }}>
-              <strong>Язык:</strong> {book.language || '—'}
-            </p>
-            <p style={{ margin: 0 }}>
-              <strong>Количество страниц:</strong> {book.pages || '—'}
-            </p>
-            {!isOwnedByMe && ownerLabel && (
-              <p style={{ margin: 0 }}>
-                <strong>Владелец:</strong> {ownerLabel}
-              </p>
-            )}
-          </div>
-
-          {book.description && (
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>Описание</div>
-              <p style={{ whiteSpace: 'pre-wrap', margin: 0 }}>
-                {book.description}
-              </p>
-            </div>
-          )}
-
-          {isGivenByMe && recipient && (
-            <p style={{ margin: '4px 0', fontSize: 14 }}>
-              Кому: <strong>{recipient}</strong>
-            </p>
-          )}
-          {isGivenByMe && book.return_date && (
-            <p style={{ margin: '4px 0', fontSize: 14 }}>
-              До: <strong>{formatDate(book.return_date)}</strong>
-            </p>
-          )}
-          {isBorrowedByMe && giver && (
-            <p style={{ margin: '4px 0', fontSize: 14 }}>
-              От: <strong>{giver}</strong>
-            </p>
-          )}
-          {isBorrowedByMe && book.return_date && (
-            <p style={{ margin: '4px 0', fontSize: 14 }}>
-              До: <strong>{formatDate(book.return_date)}</strong>
-            </p>
-          )}
-
-          <div
-            style={{
-              display: 'flex',
-              gap: 10,
-              flexWrap: 'wrap',
-              marginTop: 20,
-            }}
-          >
-            {canGive && (
-              <button
-                type="button"
-                onClick={() => setGiveOpen(true)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '10px 16px',
-                  borderRadius: 10,
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #7c3aed, #a855f7)',
-                  color: '#fff',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                <Gift size={16} /> Отдать
-              </button>
-            )}
-
-            {(isGivenByMe || isBorrowedByMe) && (
-              <button
-                type="button"
-                onClick={handleReturn}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '10px 16px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(128,128,128,0.3)',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                <Undo2 size={16} /> Вернуть
-              </button>
-            )}
-
-            {isOwnedByMe && !book.is_taken && (
-              <button
-                type="button"
-                onClick={() => navigate(`/edit/${book.id}`)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '10px 16px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(128,128,128,0.3)',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                <Edit size={16} /> Редактировать
-              </button>
-            )}
-
-            {isOwnedByMe && !book.is_taken && onDeleteBook && (
-              <button
-                type="button"
-                onClick={handleDelete}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '10px 16px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(248,113,113,0.4)',
-                  background: 'transparent',
-                  color: '#f87171',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                <Trash2 size={16} /> Удалить
-              </button>
-            )}
-
-            {canCopy && (
-              <button
-                type="button"
-                onClick={handleCopy}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '10px 16px',
-                  borderRadius: 10,
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #7c3aed, #a855f7)',
-                  color: '#fff',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                <Plus size={16} /> Добавить в мои книги
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <GiveBookModal
-        open={giveOpen}
-        books={books}
-        lockBookId={book.id}
-        onClose={() => setGiveOpen(false)}
-        onSave={onUpdateBook}
-      />
-    </div>
-  );
+  return {
+    books,
+    loading,
+    handleAddBook,
+    handleDeleteBook,
+    handleUpdateBook,
+    refreshBooks: loadBooks,
+  };
 }
