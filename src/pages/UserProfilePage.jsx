@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import {
   ArrowLeft,
@@ -8,6 +8,7 @@ import {
   Mail,
   Library,
   RefreshCw,
+  Plus,
 } from 'lucide-react';
 
 const API_BASE = import.meta.env.DEV
@@ -94,7 +95,10 @@ const MiniAvatar = ({ src, size = 16 }) => {
   );
 };
 
-export function UserProfilePage({ books: ownBooksFromContext = [] }) {
+export function UserProfilePage({
+  books: ownBooksFromContext = [],
+  onAddBook,
+}) {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -163,6 +167,7 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
           genre: b.genre || '',
           description: b.description || '',
           pages: b.pages || '',
+          year: b.year || b.release_year || '',
         };
       });
 
@@ -521,6 +526,25 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
                 (book.owner_id != null ? `@user${book.owner_id}` : '');
               const showOwner = st.cls === 'borrowed' && owner;
 
+              const ownerId = book.owner_id ?? book.user_id;
+              const canCopy = String(ownerId ?? '') !== String(currentUserId);
+
+              const handleCopyBook = async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!onAddBook) return;
+                await onAddBook({
+                  title: book.title || '',
+                  author: book.author || '',
+                  year: book.release_year || book.year || '',
+                  cover,
+                  language: book.language || '',
+                  genre: book.genre || '',
+                  pages: book.pages || '',
+                  description: book.description || '',
+                });
+              };
+
               return (
                 <div
                   key={book.id}
@@ -534,46 +558,69 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
                     gap: 8,
                   }}
                 >
-                  {cover ? (
-                    <img
-                      src={cover}
-                      alt={book.title}
-                      style={{
-                        width: '100%',
-                        height: 210,
-                        objectFit: 'cover',
-                        borderRadius: 10,
-                        display: 'block',
-                      }}
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                    />
-                  ) : (
-                    <div
-                      style={{
-                        width: '100%',
-                        height: 210,
-                        borderRadius: 10,
-                        background: 'rgba(128,128,128,0.15)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <BookOpen size={34} />
-                    </div>
-                  )}
+                  <Link
+                    to={`/book/${book.id}`}
+                    style={{
+                      display: 'block',
+                      textDecoration: 'none',
+                      color: 'inherit',
+                    }}
+                  >
+                    {cover ? (
+                      <img
+                        src={cover}
+                        alt={book.title}
+                        style={{
+                          width: '100%',
+                          height: 210,
+                          objectFit: 'cover',
+                          borderRadius: 10,
+                          display: 'block',
+                        }}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: 210,
+                          borderRadius: 10,
+                          background: 'rgba(128,128,128,0.15)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <BookOpen size={34} />
+                      </div>
+                    )}
+                  </Link>
 
-                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
-                    {book.title || 'Без названия'}
-                  </h3>
+                  <Link
+                    to={`/book/${book.id}`}
+                    style={{
+                      textDecoration: 'none',
+                      color: 'inherit',
+                    }}
+                  >
+                    <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+                      {book.title || 'Без названия'}
+                    </h3>
+                  </Link>
 
                   {book.author && (
                     <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>
                       {book.author}
                     </p>
                   )}
+
+                  {book.genre || book.language ? (
+                    <p style={{ margin: 0, fontSize: 12, opacity: 0.75 }}>
+                      {[book.genre, book.language].filter(Boolean).join(' · ')}
+                    </p>
+                  ) : null}
 
                   {st.cls === 'given' && recipient && (
                     <p style={{ margin: 0, fontSize: 12, opacity: 0.9 }}>
@@ -609,6 +656,30 @@ export function UserProfilePage({ books: ownBooksFromContext = [] }) {
                   >
                     {st.text}
                   </span>
+
+                  {canCopy && onAddBook && (
+                    <button
+                      type="button"
+                      onClick={handleCopyBook}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                        padding: '7px 10px',
+                        borderRadius: 8,
+                        border: 'none',
+                        background: 'linear-gradient(135deg, #7c3aed, #a855f7)',
+                        color: '#fff',
+                        fontWeight: 600,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        marginTop: 4,
+                      }}
+                    >
+                      <Plus size={14} /> В мои книги
+                    </button>
+                  )}
                 </div>
               );
             })}

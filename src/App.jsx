@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import './App.css';
@@ -16,7 +16,6 @@ import { EditBookPage } from './pages/EditBookPage/EditBookPage';
 import { UserProfilePage } from './pages/UserProfilePage';
 
 function App() {
-  const [searchQuery, setSearchQuery] = useState('');
   const [cookies] = useCookies(['userId']);
   const userId = cookies.userId;
 
@@ -58,13 +57,19 @@ function App() {
               books={books}
               onDeleteBook={wrappedDeleteBook}
               onUpdateBook={wrappedUpdateBook}
-              searchQuery={searchQuery}
             />
           }
         />
         <Route
           path="/book/:id"
-          element={<BookPage books={books} onUpdateBook={wrappedUpdateBook} />}
+          element={
+            <BookPage
+              books={books}
+              onUpdateBook={wrappedUpdateBook}
+              onDeleteBook={wrappedDeleteBook}
+              onAddBook={handleAddBook}
+            />
+          }
         />
         <Route path="/settings" element={<SettingsPage books={books} />} />
         <Route
@@ -77,17 +82,17 @@ function App() {
             <EditBookPage books={books} onUpdateBook={wrappedUpdateBook} />
           }
         />
-
-        {/* Свой профиль теперь тоже через UserProfilePage */}
         <Route
           path="/profile"
-          element={<UserProfilePage books={books} />}
+          element={
+            <UserProfilePage books={books} onAddBook={handleAddBook} />
+          }
         />
-
-        {/* Профиль другого пользователя */}
         <Route
           path="/user/:id"
-          element={<UserProfilePage books={books} />}
+          element={
+            <UserProfilePage books={books} onAddBook={handleAddBook} />
+          }
         />
       </Route>
     </Routes>
