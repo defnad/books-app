@@ -13,7 +13,7 @@ import {
   CheckCheck,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
-import { useUser } from '../../context/UserContext';
+import { useUser, extractAvatar } from '../../context/UserContext';
 import {
   readNotifications,
   markNotificationRead,
@@ -62,8 +62,8 @@ const getAvatarById = (id) => {
     const raw = localStorage.getItem('usersCache');
     const list = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(list)) return '';
-    const u = list.find((x) => String(x.id) === String(id));
-    return u?.avatar_url || u?.avatar || '';
+    const u = list.find((x) => String(x.id ?? x.user_id) === String(id));
+    return extractAvatar(u);
   } catch {
     return '';
   }
@@ -155,8 +155,7 @@ export function ProtectedRoute() {
     localStorage.getItem('profileName') ||
     '';
   const avatarUrl =
-    user?.avatar_url ||
-    user?.avatar ||
+    extractAvatar(user) ||
     localStorage.getItem('profileAvatar') ||
     '';
   const initial =
@@ -668,7 +667,6 @@ export function ProtectedRoute() {
         }
       `}</style>
 
-      {/* Боковое меню */}
       <aside className="pr-sidebar">
         <div>
           <Link to="/" className="pr-brand" title="На главную">
@@ -731,7 +729,6 @@ export function ProtectedRoute() {
         </div>
       </aside>
 
-      {/* Правая часть */}
       <div className="pr-main">
         <header className="pr-header">
           <div className="pr-header-right">
@@ -813,7 +810,6 @@ export function ProtectedRoute() {
                           n.type === 'received'
                             ? ui.receivedTitle
                             : 'Уведомление';
-
                         const giverAvatar =
                           n.giverAvatar || getAvatarById(n.giverId);
 

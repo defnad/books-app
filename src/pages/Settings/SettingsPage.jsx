@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useCookies } from 'react-cookie';
-import { useUser } from '../../context/UserContext';
+import { useUser, extractAvatar } from '../../context/UserContext';
 import { useTranslation } from '../../i18n/LanguageContext';
 import {
   Download,
@@ -25,7 +25,36 @@ const formatUsername = (value) => {
   return '@' + onlyLatin;
 };
 
-const usernameLength = (value) => String(value || '').replace(/^@+/, '').length;
+const usernameLength = (value) =>
+  String(value || '').replace(/^@+/, '').length;
+
+const fileToResizedDataUrl = (file, maxSize = 256, quality = 0.78) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxSize || height > maxSize) {
+          const ratio = Math.min(maxSize / width, maxSize / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 
 export function SettingsPage({ books = [] }) {
   const { user, updateUser } = useUser();
@@ -58,7 +87,8 @@ export function SettingsPage({ books = [] }) {
   );
   const [password, setPassword] = useState('');
   const [avatar, setAvatar] = useState(
-    user?.avatar_url ||
+    extractAvatar(user) ||
+      user?.avatar_url ||
       user?.avatar ||
       localStorage.getItem('profileAvatar') ||
       ''
@@ -110,15 +140,11 @@ export function SettingsPage({ books = [] }) {
         if (me) {
           if (!name && me.name) setName(me.name);
           if (!email && me.email) setEmail(me.email);
-          const serverAvatar = me.avatar_url || me.avatar || '';
+          const serverAvatar = extractAvatar(me);
           if (serverAvatar) {
             setAvatar(serverAvatar);
+            localStorage.setItem('profileAvatar', serverAvatar);
             updateUser({ avatar: serverAvatar, avatar_url: serverAvatar });
-            try {
-              localStorage.setItem('profileAvatar', serverAvatar);
-            } catch {
-              // ignore
-            }
           }
         }
       }
@@ -168,40 +194,63 @@ export function SettingsPage({ books = [] }) {
   const fileInputRef = useRef(null);
   const handleAvatarClick = () => fileInputRef.current?.click();
 
-  const handleFileChange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    const imageUrl = URL.createObjectURL(file);
-    setAvatar(imageUrl);
-    localStorage.setItem('profileAvatar', imageUrl);
-    updateUser({ avatar: imageUrl, avatar_url: imageUrl });
-
-    // Сохраняем аватар на сервере
-    if (userId) {
+  const persistAvatarOnServer = async (dataUrl) => {
+    if (!userId) return dataUrl;
+    const payload = { avatar_url: dataUrl, avatar: dataUrl };
+    const urls = [`${API_URL}/user/${userId}`, `${API_URL}/users/${userId}`];
+    for (const url of urls) {
       try {
-        const response = await fetch(`${API_URL}/user/${userId}`, {
+        const response = await fetch(url, {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
             SessionID: sessionId,
           },
-          body: JSON.stringify({ avatar_url: imageUrl }),
+          body: JSON.stringify(payload),
         });
-
         if (response.ok) {
           const data = await response.json().catch(() => null);
-          const savedAvatar =
-            data?.avatar_url || data?.avatar || data?.user?.avatar_url || imageUrl;
-          if (savedAvatar) {
-            setAvatar(savedAvatar);
-            updateUser({ avatar: savedAvatar, avatar_url: savedAvatar });
-            localStorage.setItem('profileAvatar', savedAvatar);
-          }
+          return extractAvatar(data) || extractAvatar(data?.user) || dataUrl;
         }
       } catch {
-        // локально уже сохранено
+        // try next
       }
+    }
+    return dataUrl;
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const dataUrl = await fileToResizedDataUrl(file);
+      setAvatar(dataUrl);
+      localStorage.setItem('profileAvatar', dataUrl);
+      updateUser({ avatar: dataUrl, avatar_url: dataUrl });
+
+      try {
+        const raw = localStorage.getItem('usersCache');
+        const list = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(list)) {
+          const next = list.map((u) =>
+            String(u.id) === String(userId)
+              ? { ...u, avatar_url: dataUrl, avatar: dataUrl }
+              : u
+          );
+          localStorage.setItem('usersCache', JSON.stringify(next));
+        }
+      } catch {
+        // ignore
+      }
+
+      const saved = await persistAvatarOnServer(dataUrl);
+      setAvatar(saved);
+      localStorage.setItem('profileAvatar', saved);
+      updateUser({ avatar: saved, avatar_url: saved });
+      window.dispatchEvent(new Event('user-updated'));
+    } catch (err) {
+      console.error('Не удалось обработать аватар:', err);
     }
   };
 
@@ -252,7 +301,6 @@ export function SettingsPage({ books = [] }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-
     if (usernameLength(username) < 3) {
       setUsernameError(
         t(
@@ -269,7 +317,6 @@ export function SettingsPage({ books = [] }) {
     }
 
     setLoading(true);
-
     const updatedUser = { name, email, username, avatar, avatar_url: avatar };
     updateUser(updatedUser);
 
@@ -282,35 +329,47 @@ export function SettingsPage({ books = [] }) {
     if (avatar) localStorage.setItem('profileAvatar', avatar);
 
     try {
-      const response = await fetch(`${API_URL}/user/${userId}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          SessionID: sessionId,
-        },
-        body: JSON.stringify({
-          name,
-          email,
-          username,
-          avatar_url: avatar,
-        }),
-      });
-
-      if (response.ok) {
-        const data = await response.json().catch(() => null);
-        if (data) {
-          const serverAvatar =
-            data.avatar_url || data.avatar || data.user?.avatar_url;
-          if (serverAvatar && serverAvatar !== avatar) {
-            setAvatar(serverAvatar);
-            updateUser({ avatar: serverAvatar, avatar_url: serverAvatar });
-            localStorage.setItem('profileAvatar', serverAvatar);
+      const urls = [`${API_URL}/user/${userId}`, `${API_URL}/users/${userId}`];
+      let ok = false;
+      for (const url of urls) {
+        try {
+          const response = await fetch(url, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              SessionID: sessionId,
+            },
+            body: JSON.stringify({
+              name,
+              email,
+              username,
+              avatar_url: avatar,
+              avatar,
+            }),
+          });
+          if (response.ok) {
+            ok = true;
+            const data = await response.json().catch(() => null);
+            const savedAvatar =
+              extractAvatar(data) || extractAvatar(data?.user);
+            if (savedAvatar) {
+              setAvatar(savedAvatar);
+              localStorage.setItem('profileAvatar', savedAvatar);
+              updateUser({ avatar: savedAvatar, avatar_url: savedAvatar });
+            }
+            break;
           }
+        } catch {
+          // try next
         }
+      }
+
+      if (ok) {
         alert(t('settings.saved', 'Настройки профиля сохранены!'));
       } else {
         alert('Сохранено локально (бэкенд недоступен)');
       }
+      window.dispatchEvent(new Event('user-updated'));
     } catch {
       alert('Ошибка сети, сохранили локально');
     } finally {
@@ -330,7 +389,7 @@ export function SettingsPage({ books = [] }) {
 
     if (userId) {
       try {
-        const response = await fetch(`${API_URL}/user/${userId}`, {
+        await fetch(`${API_URL}/user/${userId}`, {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
@@ -338,11 +397,8 @@ export function SettingsPage({ books = [] }) {
           },
           body: JSON.stringify({ password }),
         });
-        if (!response.ok) {
-          throw new Error(`Ошибка ${response.status}`);
-        }
       } catch {
-        // если бэк не поддерживает смену пароля — просто сообщаем
+        // ignore
       }
     }
 
@@ -404,10 +460,7 @@ export function SettingsPage({ books = [] }) {
                     className="form-input"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={t(
-                      'settings.userNamePlaceholder',
-                      'Ваше имя'
-                    )}
+                    placeholder={t('settings.userNamePlaceholder', 'Ваше имя')}
                   />
                 </div>
                 <input

@@ -62,6 +62,32 @@ export function syncGivenBooks() {
 const extractCover = (book) =>
   book?.cover_url || book?.cover || book?.image || book?.image_url || '';
 
+const avOf = (u) => {
+  if (!u) return '';
+  const raw =
+    u.avatar_url ||
+    u.avatarUrl ||
+    u.avatar ||
+    u.photo_url ||
+    u.photo ||
+    u.image_url ||
+    u.image ||
+    u.avatar_path ||
+    '';
+  if (!raw) return '';
+  const s = String(raw).trim();
+  if (!s) return '';
+  if (
+    s.startsWith('data:image') ||
+    s.startsWith('http://') ||
+    s.startsWith('https://') ||
+    s.startsWith('blob:')
+  )
+    return s;
+  if (s.startsWith('/')) return `https://books-solaris.sherstde.ru${s}`;
+  return `https://books-solaris.sherstde.ru/${s}`;
+};
+
 export function useBooks(userId) {
   const [cookies] = useCookies(['sessionId', 'userId']);
   const effectiveUserId = userId || cookies.userId;
@@ -123,7 +149,7 @@ export function useBooks(userId) {
             : `@user${share.taker_id}`;
           book.given_to_name = taker ? taker.name : '';
           book.given_to_email = taker ? taker.email : '';
-          book.given_to_avatar = taker?.avatar_url || taker?.avatar || '';
+          book.given_to_avatar = avOf(taker);
           book.return_date = share.final_date || '';
           book.share_id = share.id;
         }
@@ -136,7 +162,7 @@ export function useBooks(userId) {
             ? `@${giver.name}`
             : `@user${share.giver_id}`;
           book.borrowed_from_name = giver ? giver.name : '';
-          book.borrowed_from_avatar = giver?.avatar_url || giver?.avatar || '';
+          book.borrowed_from_avatar = avOf(giver);
           book.return_date = share.final_date || '';
           book.share_id = share.id;
         }
@@ -244,12 +270,15 @@ export function useBooks(userId) {
     const payload = {};
     if (updates.title !== undefined) payload.title = updates.title;
     if (updates.author !== undefined) payload.author = updates.author;
-    if (updates.year !== undefined) payload.release_year = Number(updates.year) || 0;
+    if (updates.year !== undefined)
+      payload.release_year = Number(updates.year) || 0;
     if (updates.cover !== undefined) payload.cover_url = updates.cover;
     if (updates.language !== undefined) payload.language = updates.language;
     if (updates.genre !== undefined) payload.genre = updates.genre;
-    if (updates.pages !== undefined) payload.pages = updates.pages ? Number(updates.pages) : undefined;
-    if (updates.description !== undefined) payload.description = updates.description;
+    if (updates.pages !== undefined)
+      payload.pages = updates.pages ? Number(updates.pages) : undefined;
+    if (updates.description !== undefined)
+      payload.description = updates.description;
 
     if (Object.keys(payload).length > 0) {
       try {

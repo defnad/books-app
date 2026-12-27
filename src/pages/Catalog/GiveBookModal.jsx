@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useCookies } from 'react-cookie';
 import { Gift, X, Search, Calendar } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
+import { extractAvatar } from '../../context/UserContext';
 import './GiveBookModal.css';
 
 const API_URL = import.meta.env.DEV
@@ -164,6 +165,7 @@ export function GiveBookModal({
         given_to_username: getUserHandle(selectedRecipient),
         given_to_name: selectedRecipient.name || '',
         given_to_email: selectedRecipient.email || '',
+        given_to_avatar: extractAvatar(selectedRecipient),
         return_date: returnDate,
       });
     }
@@ -275,18 +277,32 @@ export function GiveBookModal({
               {selectedRecipient ? (
                 <div className="give-selected-recipient">
                   <div className="give-selected-left">
-                    <div className="give-selected-avatar">
-                      {(
-                        selectedRecipient.username ||
-                        selectedRecipient.name ||
-                        selectedRecipient.email ||
-                        '?'
-                      )
-                        .trim()
-                        .replace(/^@/, '')
-                        .charAt(0)
-                        .toUpperCase()}
-                    </div>
+                    {extractAvatar(selectedRecipient) ? (
+                      <img
+                        src={extractAvatar(selectedRecipient)}
+                        alt=""
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: '50%',
+                          objectFit: 'cover',
+                          flexShrink: 0,
+                        }}
+                      />
+                    ) : (
+                      <div className="give-selected-avatar">
+                        {(
+                          selectedRecipient.username ||
+                          selectedRecipient.name ||
+                          selectedRecipient.email ||
+                          '?'
+                        )
+                          .trim()
+                          .replace(/^@/, '')
+                          .charAt(0)
+                          .toUpperCase()}
+                      </div>
+                    )}
                     <div className="give-user-info">
                       <span className="give-user-name">
                         {getUserHandle(selectedRecipient) ||
@@ -340,33 +356,54 @@ export function GiveBookModal({
                             : t('giveModal.noRecipients', 'Никого не найдено')}
                         </div>
                       ) : (
-                        filteredRecipients.map((u) => (
-                          <button
-                            type="button"
-                            key={getUserId(u)}
-                            className="give-user-item"
-                            onClick={() => {
-                              setSelectedRecipient(u);
-                              setRecipientQuery(getUserHandle(u) || u.email || '');
-                            }}
-                          >
-                            <div className="give-user-avatar">
-                              {(u.username || u.name || u.email || '?')
-                                .trim()
-                                .replace(/^@/, '')
-                                .charAt(0)
-                                .toUpperCase()}
-                            </div>
-                            <div className="give-user-info">
-                              <span className="give-user-name">
-                                {getUserHandle(u) || u.name || '—'}
-                              </span>
-                              {u.email && (
-                                <span className="give-user-email">{u.email}</span>
+                        filteredRecipients.map((u) => {
+                          const av = extractAvatar(u);
+                          return (
+                            <button
+                              type="button"
+                              key={getUserId(u)}
+                              className="give-user-item"
+                              onClick={() => {
+                                setSelectedRecipient(u);
+                                setRecipientQuery(
+                                  getUserHandle(u) || u.email || ''
+                                );
+                              }}
+                            >
+                              {av ? (
+                                <img
+                                  src={av}
+                                  alt=""
+                                  style={{
+                                    width: 34,
+                                    height: 34,
+                                    borderRadius: '50%',
+                                    objectFit: 'cover',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                              ) : (
+                                <div className="give-user-avatar">
+                                  {(u.username || u.name || u.email || '?')
+                                    .trim()
+                                    .replace(/^@/, '')
+                                    .charAt(0)
+                                    .toUpperCase()}
+                                </div>
                               )}
-                            </div>
-                          </button>
-                        ))
+                              <div className="give-user-info">
+                                <span className="give-user-name">
+                                  {getUserHandle(u) || u.name || '—'}
+                                </span>
+                                {u.email && (
+                                  <span className="give-user-email">
+                                    {u.email}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })
                       )}
                     </div>
                   )}

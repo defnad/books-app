@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Plus,
 } from 'lucide-react';
+import { extractAvatar } from '../context/UserContext';
 
 const API_BASE = import.meta.env.DEV
   ? '/api'
@@ -37,7 +38,7 @@ const getInitial = (user) => {
   return raw ? raw.charAt(0).toUpperCase() : '?';
 };
 
-const getUserAvatar = (u) => u?.avatar_url || u?.avatar || '';
+const getUserAvatar = (u) => extractAvatar(u);
 
 const getUserId = (u) => u?.id ?? u?.user_id ?? u?.userId;
 
@@ -336,7 +337,6 @@ export function UserProfilePage({
         </button>
       </div>
 
-      {/* Карточка профиля */}
       <div
         style={{
           display: 'flex',
@@ -403,7 +403,6 @@ export function UserProfilePage({
         </div>
       </div>
 
-      {/* Статистика */}
       <div
         style={{
           display: 'grid',
@@ -433,7 +432,6 @@ export function UserProfilePage({
         ))}
       </div>
 
-      {/* Книги */}
       <div
         style={{
           padding: 24,

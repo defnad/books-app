@@ -13,6 +13,7 @@ import { useTranslation } from '../../i18n/LanguageContext';
 import { BookPickerModal } from './BookPickerModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { GiveBookModal } from './GiveBookModal';
+import { extractAvatar } from '../../context/UserContext';
 import './CatalogPage.css';
 
 const API_URL = import.meta.env.DEV
@@ -36,7 +37,7 @@ const getUserHandle = (u) => {
   return raw.startsWith('@') ? raw : `@${raw}`;
 };
 
-const getUserAvatar = (u) => u?.avatar_url || u?.avatar || '';
+const getUserAvatar = (u) => extractAvatar(u);
 
 const normalizeUsers = (data) => {
   if (Array.isArray(data)) return data;
@@ -158,7 +159,6 @@ export function CatalogPage({
     }
   }, [location.state]);
 
-  // === Классификация книг ===
   const isOwnedByMe = (book) =>
     String(book?.owner_id ?? book?.user_id ?? '') === String(currentUserId);
 
@@ -485,7 +485,6 @@ export function CatalogPage({
 
   return (
     <>
-      {/* Поиск пользователей */}
       <div style={{ position: 'relative', marginBottom: '20px' }}>
         <div
           style={{
@@ -625,7 +624,6 @@ export function CatalogPage({
         )}
       </div>
 
-      {/* Вкладки с количеством */}
       <div className="subheader">
         <div className="tabs">
           {['my', 'given', 'taken'].map((tab) => (
