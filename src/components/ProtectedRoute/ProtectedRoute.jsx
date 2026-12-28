@@ -234,7 +234,7 @@ export function ProtectedRoute() {
         .pr-sidebar {
           width: 240px;
           flex-shrink: 0;
-          padding: 22px 14px;
+          padding: 18px 14px 16px;
           border-right: 1px solid rgba(128,128,128,0.18);
           display: flex;
           flex-direction: column;
@@ -250,7 +250,7 @@ export function ProtectedRoute() {
           display: flex;
           align-items: center;
           gap: 10px;
-          padding: 4px 8px 18px;
+          padding: 4px 8px 14px;
           text-decoration: none;
           color: inherit;
           cursor: pointer;
@@ -347,7 +347,7 @@ export function ProtectedRoute() {
           display: flex;
           flex-direction: column;
           gap: 10px;
-          padding-top: 14px;
+          padding-top: 12px;
           border-top: 1px solid rgba(128,128,128,0.18);
         }
         .pr-lang-row {
@@ -391,12 +391,13 @@ export function ProtectedRoute() {
           display: flex;
           flex-direction: column;
         }
+        /* === ШАПКА: уменьшен верхний отступ === */
         .pr-header {
           display: flex;
           align-items: center;
           justify-content: flex-end;
           gap: 10px;
-          padding: 14px 28px;
+          padding: 6px 28px 4px;
         }
         .pr-header-right {
           display: flex;
@@ -469,7 +470,7 @@ export function ProtectedRoute() {
 
         .pr-notif-dropdown {
           position: absolute;
-          top: 48px;
+          top: 44px;
           right: 0;
           width: 340px;
           max-height: 400px;
@@ -639,10 +640,11 @@ export function ProtectedRoute() {
           line-height: 1;
         }
 
+        /* === КОНТЕНТ: уменьшен верхний отступ === */
         .pr-content {
           flex: 1;
           min-width: 0;
-          padding: 0 28px 24px;
+          padding: 0 28px 20px;
           overflow-x: hidden;
         }
 
@@ -656,10 +658,10 @@ export function ProtectedRoute() {
             border-bottom: 1px solid rgba(128,128,128,0.18);
           }
           .pr-header {
-            padding: 10px 16px;
+            padding: 6px 16px 4px;
           }
           .pr-content {
-            padding: 0 16px 24px;
+            padding: 0 16px 20px;
           }
           .pr-notif-dropdown {
             width: 300px;
