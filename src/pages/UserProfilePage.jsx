@@ -132,14 +132,19 @@ export function UserProfilePage({
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const [cookies] = useCookies(['sessionId', 'userId']);
+  const [cookies] = useCookies([
+    'sessionId',
+    'userId',
+    'userEmail',
+    'userName',
+    'userUsername',
+  ]);
   const sessionId = cookies.sessionId;
   const currentUserId = cookies.userId;
 
   const { user: currentUser, updateUser } = useUser();
 
   const targetId = id || currentUserId;
-  const isSelf = !id || String(targetId) === String(currentUserId);
 
   const [userInfo, setUserInfo] = useState(location.state?.user || null);
   const [books, setBooks] = useState([]);
@@ -180,7 +185,10 @@ export function UserProfilePage({
       });
 
       const foundUser =
-        allUsers.find((u) => String(u.id) === String(targetId)) || null;
+        allUsers.find(
+          (u) =>
+            String(u.id ?? u.user_id ?? u.userId) === String(targetId)
+        ) || null;
 
       setUserInfo((prev) => ({
         ...(prev || {}),
@@ -188,9 +196,19 @@ export function UserProfilePage({
       }));
 
       // Если это свой профиль и аватар пришёл с сервера — обновим контекст
-      if (isSelf && foundUser) {
+      if (foundUser) {
         const av = extractAvatar(foundUser);
-        if (av && av !== (currentUser?.avatar || '')) {
+        const myEmail = String(cookies.userEmail || currentUser?.email || '')
+          .trim()
+          .toLowerCase();
+        const foundEmail = String(foundUser.email || '')
+          .trim()
+          .toLowerCase();
+        const isMe =
+          String(foundUser.id ?? foundUser.user_id) === String(currentUserId) ||
+          (myEmail && foundEmail && myEmail === foundEmail);
+
+        if (isMe && av && av !== (currentUser?.avatar || '')) {
           updateUser({ avatar: av, avatar_url: av });
           try {
             localStorage.setItem('profileAvatar', av);
@@ -262,7 +280,7 @@ export function UserProfilePage({
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetId, sessionId, isSelf]);
+  }, [targetId, sessionId]);
 
   useEffect(() => {
     loadProfile();
@@ -273,6 +291,46 @@ export function UserProfilePage({
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [loadProfile]);
+
+  // === Гибкое определение «свой профиль» ===
+  // Проверяем по id (из URL / cookies / контекста), email, username, имени
+  const isSelf = useMemo(() => {
+    if (!id) return true; // /profile — всегда свой
+
+    const tId = String(targetId);
+    if (String(currentUserId) === tId) return true;
+    if (currentUser?.id != null && String(currentUser.id) === tId) return true;
+
+    const myEmail = String(cookies.userEmail || currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    const infoEmail = String(userInfo?.email || '')
+      .trim()
+      .toLowerCase();
+    if (myEmail && infoEmail && myEmail === infoEmail) return true;
+
+    const myUsername = String(
+      cookies.userUsername || currentUser?.username || ''
+    )
+      .trim()
+      .toLowerCase()
+      .replace(/^@+/, '');
+    const infoUsername = String(userInfo?.username || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^@+/, '');
+    if (myUsername && infoUsername && myUsername === infoUsername) return true;
+
+    const myName = String(cookies.userName || currentUser?.name || '')
+      .trim()
+      .toLowerCase();
+    const infoName = String(userInfo?.name || '')
+      .trim()
+      .toLowerCase();
+    if (myName && infoName && myName === infoName) return true;
+
+    return false;
+  }, [id, targetId, currentUserId, currentUser, cookies, userInfo]);
 
   const sourceBooks = useMemo(() => {
     const base =
@@ -388,7 +446,6 @@ export function UserProfilePage({
     try {
       const dataUrl = await fileToResizedDataUrl(file);
 
-      // Мгновенно показываем новый аватар
       setUserInfo((prev) => ({
         ...(prev || {}),
         avatar: dataUrl,
@@ -401,7 +458,6 @@ export function UserProfilePage({
       }
       updateUser({ avatar: dataUrl, avatar_url: dataUrl });
 
-      // Обновляем кэш пользователей, чтобы мини-аватарки тоже поменялись
       try {
         const raw = localStorage.getItem('usersCache');
         const list = raw ? JSON.parse(raw) : [];
@@ -417,7 +473,6 @@ export function UserProfilePage({
         // ignore
       }
 
-      // Пытаемся сохранить на сервере
       const saved = await persistAvatarOnServer(dataUrl);
 
       setUserInfo((prev) => ({
@@ -488,7 +543,6 @@ export function UserProfilePage({
         </button>
       </div>
 
-      {/* Карточка профиля */}
       <div
         style={{
           display: 'flex',
@@ -621,7 +675,6 @@ export function UserProfilePage({
         </div>
       </div>
 
-      {/* Статистика */}
       <div
         style={{
           display: 'grid',
@@ -651,7 +704,6 @@ export function UserProfilePage({
         ))}
       </div>
 
-      {/* Книги */}
       <div
         style={{
           padding: 24,
