@@ -3,7 +3,18 @@ import { useCookies } from 'react-cookie';
 import { useUser, extractAvatar, sanitizeAvatar } from '../../context/UserContext';
 import { useTranslation } from '../../i18n/LanguageContext';
 import {
-  Download, Bell, User as UserIcon, Camera, Database, Trash2, Moon, Sun, Globe,
+  Download,
+  Bell,
+  User as UserIcon,
+  Camera,
+  Database,
+  Trash2,
+  Moon,
+  Sun,
+  Globe,
+  Lock,
+  Save,
+  CheckCircle2,
 } from 'lucide-react';
 import './SettingsPage.css';
 
@@ -17,7 +28,8 @@ const formatUsername = (value) => {
   return '@' + onlyLatin;
 };
 
-const usernameLength = (value) => String(value || '').replace(/^@+/, '').length;
+const usernameLength = (value) =>
+  String(value || '').replace(/^@+/, '').length;
 
 const fileToResizedDataUrl = (file, maxSize = 160, quality = 0.72) =>
   new Promise((resolve, reject) => {
@@ -47,24 +59,43 @@ const fileToResizedDataUrl = (file, maxSize = 160, quality = 0.72) =>
     reader.readAsDataURL(file);
   });
 
+const TABS = [
+  { key: 'profile', label: 'Профиль', icon: UserIcon },
+  { key: 'appearance', label: 'Внешний вид', icon: Sun },
+  { key: 'notifications', label: 'Уведомления', icon: Bell },
+  { key: 'data', label: 'Данные', icon: Database },
+];
+
 export function SettingsPage({ books = [] }) {
   const { user, updateUser } = useUser();
   const { lang, setLang, t } = useTranslation();
 
   const [cookies, setCookie] = useCookies([
-    'userId', 'sessionId', 'userName', 'userEmail', 'userUsername',
+    'userId',
+    'sessionId',
+    'userName',
+    'userEmail',
+    'userUsername',
   ]);
   const userId = cookies.userId;
   const sessionId = cookies.sessionId;
+
+  const [activeTab, setActiveTab] = useState('profile');
 
   const [name, setName] = useState(
     user?.name || cookies.userName || localStorage.getItem('profileName') || ''
   );
   const [username, setUsername] = useState(
-    user?.username || cookies.userUsername || localStorage.getItem('profileUsername') || '@'
+    user?.username ||
+      cookies.userUsername ||
+      localStorage.getItem('profileUsername') ||
+      '@'
   );
   const [email, setEmail] = useState(
-    user?.email || cookies.userEmail || localStorage.getItem('profileEmail') || ''
+    user?.email ||
+      cookies.userEmail ||
+      localStorage.getItem('profileEmail') ||
+      ''
   );
   const [password, setPassword] = useState('');
   const [avatar, setAvatar] = useState(
@@ -79,7 +110,7 @@ export function SettingsPage({ books = [] }) {
   const [loading, setLoading] = useState(false);
   const [usernameError, setUsernameError] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [avatarUploadSupported, setAvatarUploadSupported] = useState(true);
+  const [avatarUploading, setAvatarUploading] = useState(false);
 
   const [emailNotify, setEmailNotify] = useState(true);
   const [remindReturn, setRemindReturn] = useState(true);
@@ -111,7 +142,7 @@ export function SettingsPage({ books = [] }) {
       });
       if (!response.ok) return;
       const data = await response.json();
-      const list = Array.isArray(data) ? data : data.users || data.results || [];
+      const list = Array.isArray(data) ? data : data.users || [];
       setAllUsers(list);
       try {
         localStorage.setItem('usersCache', JSON.stringify(list));
@@ -160,10 +191,19 @@ export function SettingsPage({ books = [] }) {
   const handleUsernameBlur = () => {
     const value = username.trim();
     if (usernameLength(value) < 3) {
-      setUsernameError(t('settings.usernameShort', 'После @ должно быть минимум 3 английские буквы'));
+      setUsernameError(
+        t(
+          'settings.usernameShort',
+          'После @ должно быть минимум 3 английские буквы'
+        )
+      );
       return;
     }
-    setUsernameError(isUsernameTaken(value) ? t('settings.usernameTaken', 'Этот юз уже занят') : '');
+    setUsernameError(
+      isUsernameTaken(value)
+        ? t('settings.usernameTaken', 'Этот юз уже занят')
+        : ''
+    );
   };
 
   const fileInputRef = useRef(null);
@@ -203,16 +243,12 @@ export function SettingsPage({ books = [] }) {
           return extractAvatar(data) || extractAvatar(data?.user) || dataUrl;
         }
         if (response.status === 404 || response.status === 405) continue;
-        if (response.status === 400) {
-          // возможно, требуется multipart/form-data или другие поля — пробуем FormData ниже
-          break;
-        }
+        if (response.status === 400) break;
       } catch {
         // try next
       }
     }
 
-    // Fallback: FormData с файлом (если бэкенд принимает загрузку файла)
     if (file) {
       const fd = new FormData();
       fd.append('avatar', file);
@@ -226,7 +262,6 @@ export function SettingsPage({ books = [] }) {
         { url: `${API_URL}/user/${userId}`, method: 'POST' },
         { url: `${API_URL}/user/${userId}`, method: 'PATCH' },
         { url: `${API_URL}/user/${userId}/avatar`, method: 'POST' },
-        { url: `${API_URL}/upload_avatar`, method: 'POST' },
       ];
 
       for (const { url, method } of formCandidates) {
@@ -246,7 +281,6 @@ export function SettingsPage({ books = [] }) {
       }
     }
 
-    setAvatarUploadSupported(false);
     return dataUrl;
   };
 
@@ -254,6 +288,7 @@ export function SettingsPage({ books = [] }) {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setAvatarUploading(true);
     try {
       const dataUrl = await fileToResizedDataUrl(file);
       setAvatar(dataUrl);
@@ -275,15 +310,16 @@ export function SettingsPage({ books = [] }) {
         // ignore
       }
 
-      if (avatarUploadSupported) {
-        const saved = await persistAvatarOnServer(dataUrl, file);
-        setAvatar(saved);
-        localStorage.setItem('profileAvatar', saved);
-        updateUser({ avatar: saved, avatar_url: saved });
-        window.dispatchEvent(new Event('user-updated'));
-      }
+      const saved = await persistAvatarOnServer(dataUrl, file);
+      setAvatar(saved);
+      localStorage.setItem('profileAvatar', saved);
+      updateUser({ avatar: saved, avatar_url: saved });
+      window.dispatchEvent(new Event('user-updated'));
     } catch (err) {
       console.error('Не удалось обработать аватар:', err);
+    } finally {
+      setAvatarUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -293,7 +329,8 @@ export function SettingsPage({ books = [] }) {
       return;
     }
     const jsonString = JSON.stringify(books, null, 2);
-    const dataUrl = 'data:text/json;charset=utf-8,' + encodeURIComponent(jsonString);
+    const dataUrl =
+      'data:text/json;charset=utf-8,' + encodeURIComponent(jsonString);
     const link = document.createElement('a');
     link.href = dataUrl;
     link.download = 'my_library.json';
@@ -321,7 +358,8 @@ export function SettingsPage({ books = [] }) {
       if (book.is_borrowed) status = t('catalog.statusTaken', 'Взята');
       csvText += `"${book.id}";"${book.title}";"${book.author}";"${status}"\n`;
     });
-    const csvUrl = 'data:text/csv;charset=utf-8,\uFEFF' + encodeURIComponent(csvText);
+    const csvUrl =
+      'data:text/csv;charset=utf-8,\uFEFF' + encodeURIComponent(csvText);
     const link = document.createElement('a');
     link.href = csvUrl;
     link.download = 'my_library.csv';
@@ -333,7 +371,12 @@ export function SettingsPage({ books = [] }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (usernameLength(username) < 3) {
-      setUsernameError(t('settings.usernameShort', 'После @ должно быть минимум 3 английские буквы'));
+      setUsernameError(
+        t(
+          'settings.usernameShort',
+          'После @ должно быть минимум 3 английские буквы'
+        )
+      );
       return;
     }
     if (usernameError) return;
@@ -355,46 +398,44 @@ export function SettingsPage({ books = [] }) {
     if (avatar) localStorage.setItem('profileAvatar', avatar);
 
     let savedOnServer = false;
-    if (avatarUploadSupported) {
-      const payload = {
-        name,
-        email,
-        username,
-        avatar_url: avatar,
-        avatar,
-      };
-      const candidates = [
-        { url: `${API_URL}/user/${userId}`, method: 'PATCH' },
-        { url: `${API_URL}/user/${userId}`, method: 'PUT' },
-        { url: `${API_URL}/users/${userId}`, method: 'PATCH' },
-        { url: `${API_URL}/users/${userId}`, method: 'PUT' },
-      ];
-      for (const { url, method } of candidates) {
-        try {
-          const response = await fetch(url, {
-            method,
-            headers: {
-              'Content-Type': 'application/json',
-              SessionID: sessionId,
-            },
-            body: JSON.stringify(payload),
-          });
-          if (response.ok) {
-            savedOnServer = true;
-            const data = await response.json().catch(() => null);
-            const savedAvatar = extractAvatar(data) || extractAvatar(data?.user);
-            if (savedAvatar) {
-              setAvatar(savedAvatar);
-              localStorage.setItem('profileAvatar', savedAvatar);
-              updateUser({ avatar: savedAvatar, avatar_url: savedAvatar });
-            }
-            break;
+    const payload = {
+      name,
+      email,
+      username,
+      avatar_url: avatar,
+      avatar,
+    };
+    const candidates = [
+      { url: `${API_URL}/user/${userId}`, method: 'PATCH' },
+      { url: `${API_URL}/user/${userId}`, method: 'PUT' },
+      { url: `${API_URL}/users/${userId}`, method: 'PATCH' },
+      { url: `${API_URL}/users/${userId}`, method: 'PUT' },
+    ];
+    for (const { url, method } of candidates) {
+      try {
+        const response = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            SessionID: sessionId,
+          },
+          body: JSON.stringify(payload),
+        });
+        if (response.ok) {
+          savedOnServer = true;
+          const data = await response.json().catch(() => null);
+          const savedAvatar = extractAvatar(data) || extractAvatar(data?.user);
+          if (savedAvatar) {
+            setAvatar(savedAvatar);
+            localStorage.setItem('profileAvatar', savedAvatar);
+            updateUser({ avatar: savedAvatar, avatar_url: savedAvatar });
           }
-          if (response.status === 404 || response.status === 405) continue;
           break;
-        } catch {
-          // try next
         }
+        if (response.status === 404 || response.status === 405) continue;
+        break;
+      } catch {
+        // try next
       }
     }
 
@@ -410,7 +451,9 @@ export function SettingsPage({ books = [] }) {
   const handleChangePassword = async (e) => {
     e.preventDefault();
     if (password.length < 6) {
-      setPasswordError(t('settings.passwordShort', 'Пароль должен быть минимум 6 символов'));
+      setPasswordError(
+        t('settings.passwordShort', 'Пароль должен быть минимум 6 символов')
+      );
       return;
     }
     setPasswordError('');
@@ -435,266 +478,395 @@ export function SettingsPage({ books = [] }) {
   };
 
   const handleClearCache = () => {
-    if (window.confirm(t('settings.clearCacheConfirm', 'Вы уверены? Это сбросит кэш и выйдет из аккаунта.'))) {
+    if (
+      window.confirm(
+        t(
+          'settings.clearCacheConfirm',
+          'Вы уверены? Это сбросит кэш и выйдет из аккаунта.'
+        )
+      )
+    ) {
       localStorage.clear();
       sessionStorage.clear();
       window.location.href = '/login';
     }
   };
 
+  const displayName = name || user?.name || 'Пользователь';
+  const displayEmail = email || user?.email || '';
+
   return (
-    <div className="settings-container">
-      <div className="settings-grid">
-        <div className="settings-column">
-          <div className="book-card settings-card">
-            <div className="card-section-header">
-              <UserIcon size={18} />
-              <h2 className="settings-title">{t('settings.profileSecurity', 'Профиль и безопасность')}</h2>
+    <div className="st-page">
+      {/* Шапка */}
+      <div className="st-header">
+        <div>
+          <h1 className="st-title">Настройки</h1>
+          <p className="st-subtitle">
+            Управляйте профилем, внешним видом и данными
+          </p>
+        </div>
+        <div className="st-header-user">
+          <div className="st-header-avatar">
+            {avatar ? (
+              <img src={avatar} alt="avatar" />
+            ) : (
+              (displayName || '?').trim().charAt(0).toUpperCase()
+            )}
+          </div>
+          <div className="st-header-info">
+            <div className="st-header-name">{displayName}</div>
+            {displayEmail && (
+              <div className="st-header-email">{displayEmail}</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Вкладки */}
+      <div className="st-tabs">
+        {TABS.map((tab) => {
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              className={`st-tab ${activeTab === tab.key ? 'active' : ''}`}
+              onClick={() => setActiveTab(tab.key)}
+            >
+              <Icon size={16} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Профиль */}
+      {activeTab === 'profile' && (
+        <div className="st-panel">
+          <div className="st-card">
+            <div className="st-card-header">
+              <div className="st-icon-badge purple">
+                <UserIcon size={18} />
+              </div>
+              <h2 className="st-card-title">Профиль</h2>
             </div>
 
-            <form onSubmit={handleSubmit} className="settings-form">
-              <div className="avatar-upload-block" style={{ marginBottom: '14px' }}>
-                <div className="avatar-preview-wrapper" onClick={handleAvatarClick}>
-                  <img
-                    src={avatar || 'https://via.placeholder.com/100'}
-                    alt="Avatar"
-                    className="avatar-img"
-                    onError={(e) => {
-                      e.currentTarget.src = 'https://via.placeholder.com/100';
-                    }}
-                  />
-                  <div className="avatar-overlay">
-                    <Camera size={20} color="#fff" />
+            <form onSubmit={handleSubmit} className="st-form">
+              <div className="st-avatar-section">
+                <div
+                  className="st-avatar-wrapper"
+                  onClick={handleAvatarClick}
+                  title="Изменить фото"
+                >
+                  {avatar ? (
+                    <img
+                      src={avatar}
+                      alt="avatar"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    <span className="st-avatar-initial">
+                      {(displayName || '?').trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="st-avatar-overlay">
+                    <Camera size={22} color="#fff" />
+                    <span>{avatarUploading ? '...' : 'Изменить'}</span>
                   </div>
                 </div>
-                <div className="avatar-info" style={{ flex: 1 }}>
-                  <label className="form-label">{t('settings.userName', 'Имя пользователя')}</label>
+
+                <div className="st-avatar-info">
+                  <div className="st-avatar-name">{displayName}</div>
+                  <div className="st-avatar-hint">
+                    Нажмите на фото, чтобы загрузить новое
+                  </div>
                   <input
-                    type="text"
-                    className="form-input"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t('settings.userNamePlaceholder', 'Ваше имя')}
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileChange}
+                    accept="image/*"
+                    style={{ display: 'none' }}
                   />
                 </div>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                />
               </div>
 
-              <label className="form-group">
-                <span className="form-label">{t('settings.username', 'Юз (username)')}</span>
+              <div className="st-grid-2">
+                <label className="st-field">
+                  <span className="st-label">Имя пользователя</span>
+                  <input
+                    type="text"
+                    className="st-input"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ваше имя"
+                  />
+                </label>
+
+                <label className="st-field">
+                  <span className="st-label">Почта (Email)</span>
+                  <input
+                    type="email"
+                    className="st-input"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="example@mail.com"
+                  />
+                </label>
+              </div>
+
+              <label className="st-field">
+                <span className="st-label">Юз (username)</span>
                 <input
                   type="text"
-                  className="form-input"
+                  className={`st-input ${
+                    usernameError ? 'st-input-error' : ''
+                  }`}
                   value={username}
                   onChange={handleUsernameChange}
                   onBlur={handleUsernameBlur}
                   placeholder="@name"
-                  style={usernameError ? { borderColor: 'red' } : undefined}
                 />
                 {usernameError && (
-                  <div style={{ color: 'red', fontSize: '13px', marginTop: '4px' }}>
-                    {usernameError}
-                  </div>
+                  <div className="st-error">{usernameError}</div>
                 )}
-                <div style={{ fontSize: '12px', opacity: 0.7, marginTop: '4px' }}>
-                  {t('settings.usernameHint', 'Только английские буквы, @ ставится автоматически')}
+                <div className="st-hint">
+                  Только английские буквы, @ ставится автоматически
                 </div>
               </label>
 
-              <label className="form-group">
-                <span className="form-label">{t('settings.email', 'Почта (Email)')}</span>
-                <input
-                  type="email"
-                  className="form-input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="example@mail.com"
-                />
-              </label>
-
-              <button
-                type="submit"
-                className="add-book-btn save-btn"
-                disabled={loading || Boolean(usernameError)}
-              >
-                {loading ? t('common.saving', 'Сохранение...') : t('common.save', 'Сохранить изменения')}
-              </button>
+              <div className="st-actions">
+                <button
+                  type="submit"
+                  className="st-btn primary"
+                  disabled={loading || Boolean(usernameError)}
+                >
+                  <Save size={16} />
+                  {loading ? 'Сохранение...' : 'Сохранить изменения'}
+                </button>
+              </div>
             </form>
           </div>
 
-          <div className="book-card settings-card">
-            <div className="card-section-header">
-              <UserIcon size={18} />
-              <h2 className="settings-title">{t('settings.passwordCard', 'Пароль')}</h2>
+          <div className="st-card">
+            <div className="st-card-header">
+              <div className="st-icon-badge green">
+                <Lock size={18} />
+              </div>
+              <h2 className="st-card-title">Пароль</h2>
             </div>
 
-            <form onSubmit={handleChangePassword} className="settings-form">
-              <label className="form-group">
-                <span className="form-label">{t('settings.newPassword', 'Новый пароль')}</span>
+            <form onSubmit={handleChangePassword} className="st-form">
+              <label className="st-field">
+                <span className="st-label">Новый пароль</span>
                 <input
                   type="password"
-                  className="form-input"
+                  className={`st-input ${
+                    passwordError ? 'st-input-error' : ''
+                  }`}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
                     setPasswordError('');
                   }}
-                  placeholder={t('settings.passwordPlaceholder', 'Минимум 6 символов')}
+                  placeholder="Минимум 6 символов"
                 />
                 {passwordError && (
-                  <div style={{ color: 'red', fontSize: '13px', marginTop: '4px' }}>
-                    {passwordError}
-                  </div>
+                  <div className="st-error">{passwordError}</div>
                 )}
               </label>
 
-              <button type="submit" className="export-btn secondary">
-                {t('settings.changePassword', 'Сменить пароль')}
-              </button>
+              <div className="st-actions">
+                <button type="submit" className="st-btn secondary">
+                  <CheckCircle2 size={16} />
+                  Сменить пароль
+                </button>
+              </div>
             </form>
           </div>
         </div>
+      )}
 
-        <div className="settings-column">
-          <div className="book-card settings-card">
-            <div className="card-section-header">
-              <Bell size={18} />
-              <h2 className="settings-title">{t('settings.notifications', 'Уведомления')}</h2>
-            </div>
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">{t('settings.remindReturn', 'Напоминания о возврате')}</div>
-                <div className="setting-desc">{t('settings.remindReturnDesc', 'Уведомлять за 3 дня до дедлайна возврата книги')}</div>
-              </div>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={remindReturn}
-                  onChange={(e) => setRemindReturn(e.target.checked)}
-                />
-                <span className="slider round"></span>
-              </label>
-            </div>
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">{t('settings.emailNotify', 'Email-уведомления')}</div>
-                <div className="setting-desc">{t('settings.emailNotifyDesc', 'Получать сводку об обменах на почту')}</div>
-              </div>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={emailNotify}
-                  onChange={(e) => setEmailNotify(e.target.checked)}
-                />
-                <span className="slider round"></span>
-              </label>
-            </div>
-          </div>
-
-          <div className="book-card settings-card theme-card">
-            <div className="card-section-header">
-              <div className={`theme-icon-badge ${isDarkMode ? 'dark' : 'light'}`}>
+      {/* Внешний вид */}
+      {activeTab === 'appearance' && (
+        <div className="st-panel">
+          <div className="st-card">
+            <div className="st-card-header">
+              <div className="st-icon-badge indigo">
                 {isDarkMode ? <Moon size={18} /> : <Sun size={18} />}
               </div>
-              <h2 className="settings-title">{t('settings.appearance', 'Внешний вид')}</h2>
+              <h2 className="st-card-title">Тёмная тема</h2>
             </div>
 
-            <div className="setting-row theme-row">
+            <div className="st-row">
               <div>
-                <div className="setting-label">
-                  {t('settings.darkTheme', 'Тёмная тема')}
-                  <span className={`theme-status-pill ${isDarkMode ? 'on' : 'off'}`}>
-                    {isDarkMode ? t('settings.darkOn', 'Включена') : t('settings.darkOff', 'Выключена')}
+                <div className="st-row-title">
+                  Тёмная тема
+                  <span
+                    className={`st-pill ${isDarkMode ? 'on' : 'off'}`}
+                  >
+                    {isDarkMode ? 'Включена' : 'Выключена'}
                   </span>
                 </div>
-                <div className="setting-desc">
-                  {t('settings.darkDesc', 'Мягкие тёмные оттенки для комфортного чтения вечером')}
+                <div className="st-row-desc">
+                  Мягкие тёмные оттенки для комфортного чтения вечером
                 </div>
               </div>
 
-              <label className="toggle-switch">
+              <label className="st-toggle">
                 <input
                   type="checkbox"
                   checked={isDarkMode}
                   onChange={toggleTheme}
                 />
-                <span className="slider round"></span>
+                <span className="st-toggle-slider" />
               </label>
             </div>
           </div>
 
-          <div className="book-card settings-card theme-card">
-            <div className="card-section-header">
-              <div className="theme-icon-badge light">
+          <div className="st-card">
+            <div className="st-card-header">
+              <div className="st-icon-badge purple">
                 <Globe size={18} />
               </div>
-              <h2 className="settings-title">{t('settings.language', 'Язык интерфейса')}</h2>
+              <h2 className="st-card-title">Язык интерфейса</h2>
             </div>
 
-            <div className="setting-row theme-row">
-              <div style={{ flex: 1 }}>
-                <div className="setting-desc" style={{ marginBottom: '10px' }}>
-                  {t('settings.languageDesc', 'Выберите язык отображения сайта')}
+            <div className="st-row">
+              <div>
+                <div className="st-row-title">Язык</div>
+                <div className="st-row-desc">
+                  Выберите язык отображения сайта
                 </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {[
-                    { code: 'ru', label: 'Русский' },
-                    { code: 'en', label: 'English' },
-                    { code: 'zh', label: '中文' },
-                  ].map((item) => (
-                    <button
-                      key={item.code}
-                      type="button"
-                      onClick={() => setLang(item.code)}
-                      className={`export-btn ${lang === item.code ? '' : 'secondary'}`}
-                      style={{ padding: '7px 14px', fontSize: '13px' }}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
+              </div>
+              <div className="st-lang-row">
+                {[
+                  { code: 'ru', label: 'RU' },
+                  { code: 'en', label: 'EN' },
+                  { code: 'zh', label: '中文' },
+                ].map((item) => (
+                  <button
+                    key={item.code}
+                    type="button"
+                    className={`st-lang-btn ${
+                      lang === item.code ? 'active' : ''
+                    }`}
+                    onClick={() => setLang(item.code)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
+        </div>
+      )}
 
-          <div className="book-card settings-card">
-            <div className="card-section-header">
-              <Download size={18} />
-              <h2 className="settings-title">{t('settings.export', 'Экспорт данных')}</h2>
+      {/* Уведомления */}
+      {activeTab === 'notifications' && (
+        <div className="st-panel">
+          <div className="st-card">
+            <div className="st-card-header">
+              <div className="st-icon-badge amber">
+                <Bell size={18} />
+              </div>
+              <h2 className="st-card-title">Уведомления</h2>
             </div>
-            <p className="setting-desc" style={{ marginBottom: '14px' }}>
-              {t('settings.exportDesc', 'Вы можете выгрузить всю свою коллекцию книг в файл для резервного копирования.')}
+
+            <div className="st-row">
+              <div>
+                <div className="st-row-title">Напоминания о возврате</div>
+                <div className="st-row-desc">
+                  Уведомлять за 3 дня до дедлайна возврата книги
+                </div>
+              </div>
+              <label className="st-toggle">
+                <input
+                  type="checkbox"
+                  checked={remindReturn}
+                  onChange={(e) => setRemindReturn(e.target.checked)}
+                />
+                <span className="st-toggle-slider" />
+              </label>
+            </div>
+
+            <div className="st-row">
+              <div>
+                <div className="st-row-title">Email-уведомления</div>
+                <div className="st-row-desc">
+                  Получать сводку об обменах на почту
+                </div>
+              </div>
+              <label className="st-toggle">
+                <input
+                  type="checkbox"
+                  checked={emailNotify}
+                  onChange={(e) => setEmailNotify(e.target.checked)}
+                />
+                <span className="st-toggle-slider" />
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Данные */}
+      {activeTab === 'data' && (
+        <div className="st-panel">
+          <div className="st-card">
+            <div className="st-card-header">
+              <div className="st-icon-badge pink">
+                <Download size={18} />
+              </div>
+              <h2 className="st-card-title">Экспорт данных</h2>
+            </div>
+
+            <p className="st-row-desc" style={{ marginBottom: 16 }}>
+              Вы можете выгрузить всю свою коллекцию книг в файл для
+              резервного копирования.
             </p>
-            <div className="export-buttons-group">
-              <button type="button" className="export-btn" onClick={handleExportJSON}>
-                <Download size={16} /> {t('settings.downloadJson', 'Скачать JSON')}
+
+            <div className="st-actions-row">
+              <button
+                type="button"
+                className="st-btn primary"
+                onClick={handleExportJSON}
+              >
+                <Download size={16} /> Скачать JSON
               </button>
-              <button type="button" className="export-btn secondary" onClick={handleExportCSV}>
-                <Download size={16} /> {t('settings.downloadCsv', 'Скачать CSV (Excel)')}
+              <button
+                type="button"
+                className="st-btn secondary"
+                onClick={handleExportCSV}
+              >
+                <Download size={16} /> Скачать CSV (Excel)
               </button>
             </div>
           </div>
 
-          <div className="book-card settings-card">
-            <div className="card-section-header">
-              <Database size={18} />
-              <h2 className="settings-title">{t('settings.cache', 'Данные и кэш')}</h2>
+          <div className="st-card">
+            <div className="st-card-header">
+              <div className="st-icon-badge red">
+                <Database size={18} />
+              </div>
+              <h2 className="st-card-title">Данные и кэш</h2>
             </div>
-            <p className="setting-desc" style={{ marginBottom: '14px' }}>
-              {t('settings.cacheDesc', 'Очистка локального кэша приложения в браузере.')}
+
+            <p className="st-row-desc" style={{ marginBottom: 16 }}>
+              Очистка локального кэша приложения в браузере.
             </p>
-            <button type="button" className="export-btn secondary danger-btn" onClick={handleClearCache}>
-              <Trash2 size={16} /> {t('settings.clearCache', 'Очистить кэш приложения')}
+
+            <button
+              type="button"
+              className="st-btn danger"
+              onClick={handleClearCache}
+            >
+              <Trash2 size={16} /> Очистить кэш приложения
             </button>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
