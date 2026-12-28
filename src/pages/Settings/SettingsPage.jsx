@@ -31,6 +31,37 @@ const formatUsername = (value) => {
 const usernameLength = (value) =>
   String(value || '').replace(/^@+/, '').length;
 
+const deriveUsernameFromEmail = (email) => {
+  const local = String(email || '').split('@')[0] || '';
+  const latin = local.replace(/[^a-zA-Z]/g, '');
+  return latin ? '@' + latin.slice(0, 24) : '@';
+};
+
+const normalizeInitialUsername = (user, cookies) => {
+  const raw =
+    user?.username ||
+    cookies.userUsername ||
+    localStorage.getItem('profileUsername') ||
+    '';
+
+  const formatted = formatUsername(raw);
+
+  // Если после чистки осталось хотя бы 2 латинские буквы — используем
+  if (usernameLength(formatted) >= 2) {
+    return formatted;
+  }
+
+  // Иначе пробуем взять из email
+  const fromEmail = deriveUsernameFromEmail(
+    user?.email || cookies.userEmail || localStorage.getItem('profileEmail') || ''
+  );
+  if (usernameLength(fromEmail) >= 2) {
+    return fromEmail;
+  }
+
+  return '@';
+};
+
 const fileToResizedDataUrl = (file, maxSize = 160, quality = 0.72) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -85,11 +116,8 @@ export function SettingsPage({ books = [] }) {
   const [name, setName] = useState(
     user?.name || cookies.userName || localStorage.getItem('profileName') || ''
   );
-  const [username, setUsername] = useState(
-    user?.username ||
-      cookies.userUsername ||
-      localStorage.getItem('profileUsername') ||
-      '@'
+  const [username, setUsername] = useState(() =>
+    normalizeInitialUsername(user, cookies)
   );
   const [email, setEmail] = useState(
     user?.email ||
@@ -153,8 +181,22 @@ export function SettingsPage({ books = [] }) {
       if (userId) {
         const me = list.find((u) => String(u.id) === String(userId));
         if (me) {
-          if (!name && me.name) setName(me.name);
-          if (!email && me.email) setEmail(me.email);
+          if (me.name) setName(me.name);
+          if (me.email) setEmail(me.email);
+
+          const serverUsername = formatUsername(me.username || '');
+          if (usernameLength(serverUsername) >= 2) {
+            setUsername(serverUsername);
+            setCookie('userUsername', serverUsername, {
+              path: '/',
+              maxAge: 86400,
+            });
+            localStorage.setItem('profileUsername', serverUsername);
+          } else if (!username || username === '@') {
+            const fromEmail = deriveUsernameFromEmail(me.email || email);
+            setUsername(fromEmail);
+          }
+
           const serverAvatar = extractAvatar(me);
           if (serverAvatar) {
             setAvatar(serverAvatar);
@@ -174,11 +216,14 @@ export function SettingsPage({ books = [] }) {
   }, [sessionId]);
 
   const isUsernameTaken = (uname) => {
-    const value = uname.trim().toLowerCase();
+    const value = String(uname || '').trim().toLowerCase();
     if (!value || value === '@') return false;
     return allUsers.some((u) => {
       if (String(u.id) === String(userId)) return false;
-      return String(u.name || '').toLowerCase() === value;
+      const uName = String(u.username || u.login || '')
+        .trim()
+        .toLowerCase();
+      return uName && uName === value;
     });
   };
 
@@ -386,7 +431,13 @@ export function SettingsPage({ books = [] }) {
     }
 
     setLoading(true);
-    const updatedUser = { name, email, username, avatar, avatar_url: avatar };
+    const updatedUser = {
+      name,
+      email,
+      username,
+      avatar,
+      avatar_url: avatar,
+    };
     updateUser(updatedUser);
 
     setCookie('userName', name, { path: '/', maxAge: 86400 });
@@ -493,32 +544,16 @@ export function SettingsPage({ books = [] }) {
   };
 
   const displayName = name || user?.name || 'Пользователь';
-  const displayEmail = email || user?.email || '';
 
   return (
     <div className="st-page">
-      {/* Шапка */}
+      {/* Шапка без мини-профиля справа */}
       <div className="st-header">
         <div>
           <h1 className="st-title">Настройки</h1>
           <p className="st-subtitle">
             Управляйте профилем, внешним видом и данными
           </p>
-        </div>
-        <div className="st-header-user">
-          <div className="st-header-avatar">
-            {avatar ? (
-              <img src={avatar} alt="avatar" />
-            ) : (
-              (displayName || '?').trim().charAt(0).toUpperCase()
-            )}
-          </div>
-          <div className="st-header-info">
-            <div className="st-header-name">{displayName}</div>
-            {displayEmail && (
-              <div className="st-header-email">{displayEmail}</div>
-            )}
-          </div>
         </div>
       </div>
 
@@ -703,9 +738,7 @@ export function SettingsPage({ books = [] }) {
               <div>
                 <div className="st-row-title">
                   Тёмная тема
-                  <span
-                    className={`st-pill ${isDarkMode ? 'on' : 'off'}`}
-                  >
+                  <span className={`st-pill ${isDarkMode ? 'on' : 'off'}`}>
                     {isDarkMode ? 'Включена' : 'Выключена'}
                   </span>
                 </div>
