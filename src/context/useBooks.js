@@ -25,7 +25,9 @@ export const writeNotifications = (userId, list) => {
   if (!userId && userId !== 0) return;
   try {
     localStorage.setItem(`notifications_${userId}`, JSON.stringify(list));
-    window.dispatchEvent(new CustomEvent('notifications-updated', { detail: { userId } }));
+    window.dispatchEvent(
+      new CustomEvent('notifications-updated', { detail: { userId } })
+    );
     window.dispatchEvent(new Event('storage'));
   } catch {
     // ignore
@@ -61,13 +63,31 @@ export function syncGivenBooks() {
 const extractCover = (book) =>
   book?.cover_url || book?.cover || book?.image || book?.image_url || '';
 
-const toArray = (data, keys = ['books', 'users', 'shares', 'results', 'items']) => {
+const toArray = (
+  data,
+  keys = ['books', 'users', 'shares', 'results', 'items']
+) => {
   if (Array.isArray(data)) return data;
   if (!data || typeof data !== 'object') return [];
   for (const k of keys) {
     if (Array.isArray(data[k])) return data[k];
   }
   return [];
+};
+
+const normalizeUserId = (u) => {
+  const id = u?.id ?? u?.user_id ?? u?.userId;
+  return id == null ? '' : String(id);
+};
+
+const readUsersCache = () => {
+  try {
+    const raw = localStorage.getItem('usersCache');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 };
 
 export function useBooks(userId) {
@@ -97,8 +117,29 @@ export function useBooks(userId) {
       const usersData = usersRes.ok ? await usersRes.json() : [];
 
       const allBooks = toArray(booksData, ['books', 'book', 'items', 'results']);
-      const allShares = toArray(sharesData, ['shares', 'share', 'items', 'results']);
-      const allUsers = toArray(usersData, ['users', 'results', 'items']);
+      const allShares = toArray(sharesData, [
+        'shares',
+        'share',
+        'items',
+        'results',
+      ]);
+      const apiUsers = toArray(usersData, ['users', 'results', 'items']);
+
+      // Объединяем пользователей с локальным кэшем, отдавая приоритет свежим данным с API
+      const cacheUsers = readUsersCache();
+      const userMap = {};
+
+      cacheUsers.forEach((u) => {
+        const key = normalizeUserId(u);
+        if (key) userMap[key] = u;
+      });
+
+      apiUsers.forEach((u) => {
+        const key = normalizeUserId(u);
+        if (key) userMap[key] = u;
+      });
+
+      const allUsers = Object.values(userMap);
 
       try {
         if (allUsers.length > 0) {
@@ -107,11 +148,6 @@ export function useBooks(userId) {
       } catch {
         // ignore
       }
-
-      const userMap = {};
-      allUsers.forEach((u) => {
-        userMap[u.id ?? u.user_id ?? u.userId] = u;
-      });
 
       const bookMap = {};
       allBooks.forEach((b) => {
@@ -126,33 +162,45 @@ export function useBooks(userId) {
         };
       });
 
+      const meId = String(effectiveUserId);
+
       allShares.forEach((share) => {
         const book = bookMap[share.book_id];
         if (!book) return;
 
-        if (Number(share.giver_id) === Number(effectiveUserId)) {
+        const giverId = share.giver_id != null ? String(share.giver_id) : '';
+        const takerId = share.taker_id != null ? String(share.taker_id) : '';
+
+        // Я отдал книгу
+        if (giverId === meId) {
           book.is_taken = true;
           book.given_to_id = share.taker_id;
-          const taker = userMap[share.taker_id];
+
+          const taker = userMap[takerId];
           book.given_to_username = taker
-            ? `@${taker.username || taker.name}`
-            : `@user${share.taker_id}`;
-          book.given_to_name = taker ? taker.name : '';
-          book.given_to_email = taker ? taker.email : '';
+            ? `@${taker.username || taker.name || `user${takerId}`}`
+            : `@user${takerId}`;
+          book.given_to_name = taker ? taker.name || '' : '';
+          book.given_to_email = taker ? taker.email || '' : '';
           book.given_to_avatar = extractAvatar(taker);
+
           book.return_date = share.final_date || '';
           book.share_id = share.id;
         }
 
-        if (Number(share.taker_id) === Number(effectiveUserId)) {
+        // Мне отдали книгу
+        if (takerId === meId) {
           book.is_borrowed = true;
           book.borrowed_from_id = share.giver_id;
-          const giver = userMap[share.giver_id];
+
+          const giver = userMap[giverId];
           book.borrowed_from_username = giver
-            ? `@${giver.username || giver.name}`
-            : `@user${share.giver_id}`;
-          book.borrowed_from_name = giver ? giver.name : '';
+            ? `@${giver.username || giver.name || `user${giverId}`}`
+            : `@user${giverId}`;
+          book.borrowed_from_name = giver ? giver.name || '' : '';
+          book.borrowed_from_email = giver ? giver.email || '' : '';
           book.borrowed_from_avatar = extractAvatar(giver);
+
           book.return_date = share.final_date || '';
           book.share_id = share.id;
         }
@@ -160,8 +208,7 @@ export function useBooks(userId) {
 
       const visible = Object.values(bookMap).filter(
         (b) =>
-          Number(b.owner_id ?? b.user_id) === Number(effectiveUserId) ||
-          b.is_borrowed
+          String(b.owner_id ?? b.user_id ?? '') === meId || b.is_borrowed
       );
 
       setBooks(visible);
@@ -224,6 +271,7 @@ export function useBooks(userId) {
   };
 
   const handleUpdateBook = async (id, updates = {}) => {
+    // Отдача книги
     if (updates.is_taken === true && updates.given_to_id) {
       try {
         const res = await fetch(`${API_BASE}/share`, {
@@ -242,6 +290,7 @@ export function useBooks(userId) {
       return;
     }
 
+    // Возврат книги
     if (updates.is_taken === false || updates.is_borrowed === false) {
       const shareId = updates.share_id;
       if (shareId) {
@@ -259,15 +308,19 @@ export function useBooks(userId) {
       return;
     }
 
+    // Редактирование метаданных книги
     const payload = {};
     if (updates.title !== undefined) payload.title = updates.title;
     if (updates.author !== undefined) payload.author = updates.author;
-    if (updates.year !== undefined) payload.release_year = Number(updates.year) || 0;
+    if (updates.year !== undefined)
+      payload.release_year = Number(updates.year) || 0;
     if (updates.cover !== undefined) payload.cover_url = updates.cover;
     if (updates.language !== undefined) payload.language = updates.language;
     if (updates.genre !== undefined) payload.genre = updates.genre;
-    if (updates.pages !== undefined) payload.pages = updates.pages ? Number(updates.pages) : undefined;
-    if (updates.description !== undefined) payload.description = updates.description;
+    if (updates.pages !== undefined)
+      payload.pages = updates.pages ? Number(updates.pages) : undefined;
+    if (updates.description !== undefined)
+      payload.description = updates.description;
 
     if (Object.keys(payload).length > 0) {
       try {
