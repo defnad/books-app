@@ -53,6 +53,7 @@ const formatDate = (iso) => {
 const extractUsers = (data) => {
   if (Array.isArray(data)) return data;
   if (data && Array.isArray(data.users)) return data.users;
+  if (data && Array.isArray(data.results)) return data.results;
   return [];
 };
 
@@ -97,7 +98,7 @@ const MiniAvatar = ({ src, size = 16 }) => {
   );
 };
 
-const fileToResizedDataUrl = (file, maxSize = 256, quality = 0.78) =>
+const fileToResizedDataUrl = (file, maxSize = 160, quality = 0.72) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -169,8 +170,12 @@ export function UserProfilePage({
       const sharesData = sharesRes.ok ? await sharesRes.json() : { shares: [] };
       const usersData = usersRes.ok ? await usersRes.json() : { users: [] };
 
-      const allBooks = booksData.books || booksData.book || [];
-      const allShares = sharesData.shares || [];
+      const allBooks = Array.isArray(booksData)
+        ? booksData
+        : booksData.books || booksData.book || [];
+      const allShares = Array.isArray(sharesData)
+        ? sharesData
+        : sharesData.shares || sharesData.share || [];
       const allUsers = extractUsers(usersData);
 
       try {
@@ -181,13 +186,12 @@ export function UserProfilePage({
 
       const userMap = {};
       allUsers.forEach((u) => {
-        userMap[u.id] = u;
+        userMap[u.id ?? u.user_id ?? u.userId] = u;
       });
 
       const foundUser =
         allUsers.find(
-          (u) =>
-            String(u.id ?? u.user_id ?? u.userId) === String(targetId)
+          (u) => String(u.id ?? u.user_id ?? u.userId) === String(targetId)
         ) || null;
 
       setUserInfo((prev) => ({
@@ -195,7 +199,7 @@ export function UserProfilePage({
         ...(foundUser || {}),
       }));
 
-      // Если это свой профиль и аватар пришёл с сервера — обновим контекст
+      // Если это мой профиль и аватар пришёл с сервера — обновим контекст
       if (foundUser) {
         const av = extractAvatar(foundUser);
         const myEmail = String(cookies.userEmail || currentUser?.email || '')
@@ -205,7 +209,8 @@ export function UserProfilePage({
           .trim()
           .toLowerCase();
         const isMe =
-          String(foundUser.id ?? foundUser.user_id) === String(currentUserId) ||
+          String(foundUser.id ?? foundUser.user_id ?? foundUser.userId) ===
+            String(currentUserId) ||
           (myEmail && foundEmail && myEmail === foundEmail);
 
         if (isMe && av && av !== (currentUser?.avatar || '')) {
@@ -221,11 +226,7 @@ export function UserProfilePage({
       const bookMap = {};
       allBooks.forEach((b) => {
         const cover =
-          b.cover ||
-          b.image ||
-          b.cover_url ||
-          b.image_url ||
-          '';
+          b.cover || b.image || b.cover_url || b.image_url || '';
         bookMap[b.id] = {
           ...b,
           cover,
@@ -241,12 +242,12 @@ export function UserProfilePage({
         const book = bookMap[share.book_id];
         if (!book) return;
 
-        if (share.giver_id === Number(targetId)) {
+        if (Number(share.giver_id) === Number(targetId)) {
           book.is_taken = true;
           book.given_to_id = share.taker_id;
           const taker = userMap[share.taker_id];
           book.given_to_username = taker
-            ? `@${taker.name}`
+            ? `@${taker.username || taker.name}`
             : `@user${share.taker_id}`;
           book.given_to_name = taker ? taker.name : '';
           book.given_to_email = taker ? taker.email : '';
@@ -255,12 +256,12 @@ export function UserProfilePage({
           book.share_id = share.id;
         }
 
-        if (share.taker_id === Number(targetId)) {
+        if (Number(share.taker_id) === Number(targetId)) {
           book.is_borrowed = true;
           book.borrowed_from_id = share.giver_id;
           const giver = userMap[share.giver_id];
           book.borrowed_from_username = giver
-            ? `@${giver.name}`
+            ? `@${giver.username || giver.name}`
             : `@user${share.giver_id}`;
           book.borrowed_from_name = giver ? giver.name : '';
           book.borrowed_from_avatar = getUserAvatar(giver);
@@ -270,7 +271,9 @@ export function UserProfilePage({
       });
 
       const visible = Object.values(bookMap).filter(
-        (b) => b.owner_id === Number(targetId) || b.is_borrowed
+        (b) =>
+          Number(b.owner_id ?? b.user_id) === Number(targetId) ||
+          b.is_borrowed
       );
 
       setBooks(visible);
@@ -293,9 +296,8 @@ export function UserProfilePage({
   }, [loadProfile]);
 
   // === Гибкое определение «свой профиль» ===
-  // Проверяем по id (из URL / cookies / контекста), email, username, имени
   const isSelf = useMemo(() => {
-    if (!id) return true; // /profile — всегда свой
+    if (!id) return true;
 
     const tId = String(targetId);
     if (String(currentUserId) === tId) return true;
@@ -406,13 +408,27 @@ export function UserProfilePage({
     fileInputRef.current?.click();
   };
 
-  const persistAvatarOnServer = async (dataUrl) => {
+  const persistAvatarOnServer = async (dataUrl, file) => {
     if (!currentUserId) return dataUrl;
 
-    const payload = { avatar_url: dataUrl, avatar: dataUrl };
+    const fullPayload = {
+      name: userInfo?.name || currentUser?.name || cookies.userName || '',
+      email: userInfo?.email || currentUser?.email || cookies.userEmail || '',
+      username:
+        userInfo?.username ||
+        currentUser?.username ||
+        cookies.userUsername ||
+        '',
+      avatar_url: dataUrl,
+      avatar: dataUrl,
+    };
+
     const candidates = [
       { url: `${API_BASE}/user/${currentUserId}`, method: 'PATCH' },
+      { url: `${API_BASE}/user/${currentUserId}`, method: 'PUT' },
+      { url: `${API_BASE}/user/${currentUserId}`, method: 'POST' },
       { url: `${API_BASE}/users/${currentUserId}`, method: 'PATCH' },
+      { url: `${API_BASE}/users/${currentUserId}`, method: 'PUT' },
     ];
 
     for (const { url, method } of candidates) {
@@ -423,18 +439,53 @@ export function UserProfilePage({
             'Content-Type': 'application/json',
             ...(sessionId ? { SessionID: sessionId } : {}),
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(fullPayload),
         });
         if (response.ok) {
           const data = await response.json().catch(() => null);
           return extractAvatar(data) || extractAvatar(data?.user) || dataUrl;
         }
         if (response.status === 404 || response.status === 405) continue;
-        break;
+        if (response.status === 400) break;
       } catch {
         // try next
       }
     }
+
+    // Fallback: multipart/form-data с файлом
+    if (file) {
+      const fd = new FormData();
+      fd.append('avatar', file);
+      fd.append('file', file);
+      fd.append('name', fullPayload.name);
+      fd.append('email', fullPayload.email);
+      fd.append('username', fullPayload.username);
+      fd.append('avatar_url', dataUrl);
+
+      const formCandidates = [
+        { url: `${API_BASE}/user/${currentUserId}`, method: 'POST' },
+        { url: `${API_BASE}/user/${currentUserId}`, method: 'PATCH' },
+        { url: `${API_BASE}/user/${currentUserId}/avatar`, method: 'POST' },
+        { url: `${API_BASE}/users/${currentUserId}`, method: 'POST' },
+      ];
+
+      for (const { url, method } of formCandidates) {
+        try {
+          const response = await fetch(url, {
+            method,
+            headers: sessionId ? { SessionID: sessionId } : {},
+            body: fd,
+          });
+          if (response.ok) {
+            const data = await response.json().catch(() => null);
+            return extractAvatar(data) || extractAvatar(data?.user) || dataUrl;
+          }
+        } catch {
+          // try next
+        }
+      }
+    }
+
     return dataUrl;
   };
 
@@ -463,7 +514,7 @@ export function UserProfilePage({
         const list = raw ? JSON.parse(raw) : [];
         if (Array.isArray(list)) {
           const next = list.map((u) =>
-            String(u.id ?? u.user_id) === String(currentUserId)
+            String(u.id ?? u.user_id ?? u.userId) === String(currentUserId)
               ? { ...u, avatar_url: dataUrl, avatar: dataUrl }
               : u
           );
@@ -473,7 +524,7 @@ export function UserProfilePage({
         // ignore
       }
 
-      const saved = await persistAvatarOnServer(dataUrl);
+      const saved = await persistAvatarOnServer(dataUrl, file);
 
       setUserInfo((prev) => ({
         ...(prev || {}),

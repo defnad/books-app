@@ -61,6 +61,15 @@ export function syncGivenBooks() {
 const extractCover = (book) =>
   book?.cover_url || book?.cover || book?.image || book?.image_url || '';
 
+const toArray = (data, keys = ['books', 'users', 'shares', 'results', 'items']) => {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return [];
+  for (const k of keys) {
+    if (Array.isArray(data[k])) return data[k];
+  }
+  return [];
+};
+
 export function useBooks(userId) {
   const [cookies] = useCookies(['sessionId', 'userId']);
   const effectiveUserId = userId || cookies.userId;
@@ -83,17 +92,25 @@ export function useBooks(userId) {
         fetch(`${API_BASE}/users`, { headers }),
       ]);
 
-      const booksData = booksRes.ok ? await booksRes.json() : { books: [] };
-      const sharesData = sharesRes.ok ? await sharesRes.json() : { shares: [] };
-      const usersData = usersRes.ok ? await usersRes.json() : { users: [] };
+      const booksData = booksRes.ok ? await booksRes.json() : [];
+      const sharesData = sharesRes.ok ? await sharesRes.json() : [];
+      const usersData = usersRes.ok ? await usersRes.json() : [];
 
-      const allBooks = booksData.books || booksData.book || [];
-      const allShares = sharesData.shares || [];
-      const allUsers = usersData.users || [];
+      const allBooks = toArray(booksData, ['books', 'book', 'items', 'results']);
+      const allShares = toArray(sharesData, ['shares', 'share', 'items', 'results']);
+      const allUsers = toArray(usersData, ['users', 'results', 'items']);
+
+      try {
+        if (allUsers.length > 0) {
+          localStorage.setItem('usersCache', JSON.stringify(allUsers));
+        }
+      } catch {
+        // ignore
+      }
 
       const userMap = {};
       allUsers.forEach((u) => {
-        userMap[u.id] = u;
+        userMap[u.id ?? u.user_id ?? u.userId] = u;
       });
 
       const bookMap = {};
@@ -113,11 +130,13 @@ export function useBooks(userId) {
         const book = bookMap[share.book_id];
         if (!book) return;
 
-        if (share.giver_id === Number(effectiveUserId)) {
+        if (Number(share.giver_id) === Number(effectiveUserId)) {
           book.is_taken = true;
           book.given_to_id = share.taker_id;
           const taker = userMap[share.taker_id];
-          book.given_to_username = taker ? `@${taker.name}` : `@user${share.taker_id}`;
+          book.given_to_username = taker
+            ? `@${taker.username || taker.name}`
+            : `@user${share.taker_id}`;
           book.given_to_name = taker ? taker.name : '';
           book.given_to_email = taker ? taker.email : '';
           book.given_to_avatar = extractAvatar(taker);
@@ -125,11 +144,13 @@ export function useBooks(userId) {
           book.share_id = share.id;
         }
 
-        if (share.taker_id === Number(effectiveUserId)) {
+        if (Number(share.taker_id) === Number(effectiveUserId)) {
           book.is_borrowed = true;
           book.borrowed_from_id = share.giver_id;
           const giver = userMap[share.giver_id];
-          book.borrowed_from_username = giver ? `@${giver.name}` : `@user${share.giver_id}`;
+          book.borrowed_from_username = giver
+            ? `@${giver.username || giver.name}`
+            : `@user${share.giver_id}`;
           book.borrowed_from_name = giver ? giver.name : '';
           book.borrowed_from_avatar = extractAvatar(giver);
           book.return_date = share.final_date || '';
@@ -138,7 +159,9 @@ export function useBooks(userId) {
       });
 
       const visible = Object.values(bookMap).filter(
-        (b) => b.owner_id === Number(effectiveUserId) || b.is_borrowed
+        (b) =>
+          Number(b.owner_id ?? b.user_id) === Number(effectiveUserId) ||
+          b.is_borrowed
       );
 
       setBooks(visible);

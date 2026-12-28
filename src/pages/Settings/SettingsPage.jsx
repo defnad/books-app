@@ -19,7 +19,7 @@ const formatUsername = (value) => {
 
 const usernameLength = (value) => String(value || '').replace(/^@+/, '').length;
 
-const fileToResizedDataUrl = (file, maxSize = 256, quality = 0.78) =>
+const fileToResizedDataUrl = (file, maxSize = 160, quality = 0.72) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -111,7 +111,7 @@ export function SettingsPage({ books = [] }) {
       });
       if (!response.ok) return;
       const data = await response.json();
-      const list = Array.isArray(data) ? data : data.users || [];
+      const list = Array.isArray(data) ? data : data.users || data.results || [];
       setAllUsers(list);
       try {
         localStorage.setItem('usersCache', JSON.stringify(list));
@@ -169,13 +169,23 @@ export function SettingsPage({ books = [] }) {
   const fileInputRef = useRef(null);
   const handleAvatarClick = () => fileInputRef.current?.click();
 
-  const persistAvatarOnServer = async (dataUrl) => {
-    if (!userId || !avatarUploadSupported) return dataUrl;
+  const persistAvatarOnServer = async (dataUrl, file) => {
+    if (!userId) return dataUrl;
 
-    const payload = { avatar_url: dataUrl, avatar: dataUrl };
+    const fullPayload = {
+      name: name || user?.name || cookies.userName || '',
+      email: email || user?.email || cookies.userEmail || '',
+      username: username || user?.username || cookies.userUsername || '',
+      avatar_url: dataUrl,
+      avatar: dataUrl,
+    };
+
     const candidates = [
       { url: `${API_URL}/user/${userId}`, method: 'PATCH' },
+      { url: `${API_URL}/user/${userId}`, method: 'PUT' },
+      { url: `${API_URL}/user/${userId}`, method: 'POST' },
       { url: `${API_URL}/users/${userId}`, method: 'PATCH' },
+      { url: `${API_URL}/users/${userId}`, method: 'PUT' },
     ];
 
     for (const { url, method } of candidates) {
@@ -186,16 +196,53 @@ export function SettingsPage({ books = [] }) {
             'Content-Type': 'application/json',
             SessionID: sessionId,
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(fullPayload),
         });
         if (response.ok) {
           const data = await response.json().catch(() => null);
           return extractAvatar(data) || extractAvatar(data?.user) || dataUrl;
         }
         if (response.status === 404 || response.status === 405) continue;
-        break;
+        if (response.status === 400) {
+          // возможно, требуется multipart/form-data или другие поля — пробуем FormData ниже
+          break;
+        }
       } catch {
         // try next
+      }
+    }
+
+    // Fallback: FormData с файлом (если бэкенд принимает загрузку файла)
+    if (file) {
+      const fd = new FormData();
+      fd.append('avatar', file);
+      fd.append('file', file);
+      fd.append('name', fullPayload.name);
+      fd.append('email', fullPayload.email);
+      fd.append('username', fullPayload.username);
+      fd.append('avatar_url', dataUrl);
+
+      const formCandidates = [
+        { url: `${API_URL}/user/${userId}`, method: 'POST' },
+        { url: `${API_URL}/user/${userId}`, method: 'PATCH' },
+        { url: `${API_URL}/user/${userId}/avatar`, method: 'POST' },
+        { url: `${API_URL}/upload_avatar`, method: 'POST' },
+      ];
+
+      for (const { url, method } of formCandidates) {
+        try {
+          const response = await fetch(url, {
+            method,
+            headers: sessionId ? { SessionID: sessionId } : {},
+            body: fd,
+          });
+          if (response.ok) {
+            const data = await response.json().catch(() => null);
+            return extractAvatar(data) || extractAvatar(data?.user) || dataUrl;
+          }
+        } catch {
+          // try next
+        }
       }
     }
 
@@ -228,11 +275,13 @@ export function SettingsPage({ books = [] }) {
         // ignore
       }
 
-      const saved = await persistAvatarOnServer(dataUrl);
-      setAvatar(saved);
-      localStorage.setItem('profileAvatar', saved);
-      updateUser({ avatar: saved, avatar_url: saved });
-      window.dispatchEvent(new Event('user-updated'));
+      if (avatarUploadSupported) {
+        const saved = await persistAvatarOnServer(dataUrl, file);
+        setAvatar(saved);
+        localStorage.setItem('profileAvatar', saved);
+        updateUser({ avatar: saved, avatar_url: saved });
+        window.dispatchEvent(new Event('user-updated'));
+      }
     } catch (err) {
       console.error('Не удалось обработать аватар:', err);
     }
@@ -307,22 +356,28 @@ export function SettingsPage({ books = [] }) {
 
     let savedOnServer = false;
     if (avatarUploadSupported) {
-      const urls = [`${API_URL}/user/${userId}`, `${API_URL}/users/${userId}`];
-      for (const url of urls) {
+      const payload = {
+        name,
+        email,
+        username,
+        avatar_url: avatar,
+        avatar,
+      };
+      const candidates = [
+        { url: `${API_URL}/user/${userId}`, method: 'PATCH' },
+        { url: `${API_URL}/user/${userId}`, method: 'PUT' },
+        { url: `${API_URL}/users/${userId}`, method: 'PATCH' },
+        { url: `${API_URL}/users/${userId}`, method: 'PUT' },
+      ];
+      for (const { url, method } of candidates) {
         try {
           const response = await fetch(url, {
-            method: 'PATCH',
+            method,
             headers: {
               'Content-Type': 'application/json',
               SessionID: sessionId,
             },
-            body: JSON.stringify({
-              name,
-              email,
-              username,
-              avatar_url: avatar,
-              avatar,
-            }),
+            body: JSON.stringify(payload),
           });
           if (response.ok) {
             savedOnServer = true;

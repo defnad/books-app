@@ -7,7 +7,6 @@ const API_BASE = import.meta.env.DEV
   ? '/api'
   : 'https://books-solaris.sherstde.ru/api';
 
-// Отбрасывает нерабочие blob:-ссылки (умирают после F5)
 export const sanitizeAvatar = (val) => {
   if (!val) return '';
   if (typeof val === 'object') {
@@ -41,6 +40,8 @@ export const extractAvatar = (u) => {
     u.avatar_path ||
     u.profile_photo ||
     u.picture ||
+    u.profile?.avatar_url ||
+    u.profile?.avatar ||
     '';
   return sanitizeAvatar(raw);
 };
@@ -140,7 +141,9 @@ export function UserProvider({ children }) {
       if (!res.ok) return;
 
       const data = await res.json();
-      const list = Array.isArray(data) ? data : data.users || [];
+      const list = Array.isArray(data)
+        ? data
+        : data.users || data.results || [];
       try {
         localStorage.setItem('usersCache', JSON.stringify(list));
       } catch {
