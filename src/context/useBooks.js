@@ -6,6 +6,8 @@ const API_BASE = import.meta.env.DEV
   ? '/api'
   : 'https://books-solaris.sherstde.ru/api';
 
+const REQUESTS_KEY = 'bookRequests';
+
 const readRaw = (key) => {
   try {
     const raw = localStorage.getItem(key);
@@ -29,9 +31,7 @@ export const writeNotifications = (userId, list) => {
       new CustomEvent('notifications-updated', { detail: { userId } })
     );
     window.dispatchEvent(new Event('storage'));
-  } catch {
-    // ignore
-  }
+  } catch {}
 };
 
 export const markNotificationRead = (userId, notificationId) => {
@@ -51,11 +51,219 @@ export const markAllNotificationsRead = (userId) => {
 };
 
 export const removeBookNotifications = (userId, bookId) => {
+  if (!userId && userId !== 0) return;
   const list = readNotifications(userId);
   const next = list.filter((n) => String(n.bookId) !== String(bookId));
   if (next.length !== list.length) writeNotifications(userId, next);
 };
 
+// ==== ЗАПРОСЫ НА КНИГИ ====
+export const readRequests = () => readRaw(REQUESTS_KEY);
+
+export const writeRequests = (list) => {
+  try {
+    localStorage.setItem(REQUESTS_KEY, JSON.stringify(list));
+    window.dispatchEvent(new Event('requests-updated'));
+    window.dispatchEvent(new Event('storage'));
+  } catch {}
+};
+
+export const createBookRequest = (data) => {
+  const requests = readRequests();
+  const id = Date.now() + Math.floor(Math.random() * 1000);
+  const request = {
+    id,
+    bookId: data.bookId,
+    bookTitle: data.bookTitle || '',
+    bookAuthor: data.bookAuthor || '',
+    bookCover: data.bookCover || '',
+    ownerId: data.ownerId,
+    ownerName: data.ownerName || '',
+    ownerUsername: data.ownerUsername || '',
+    ownerAvatar: data.ownerAvatar || '',
+    requesterId: data.requesterId,
+    requesterName: data.requesterName || '',
+    requesterUsername: data.requesterUsername || '',
+    requesterAvatar: data.requesterAvatar || '',
+    returnDate: data.returnDate || '',
+    status: 'pending',
+    createdAt: Date.now(),
+  };
+  writeRequests([...requests, request]);
+
+  const ownerNotifs = readNotifications(data.ownerId);
+  ownerNotifs.unshift({
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    type: 'request',
+    requestId: id,
+    bookId: data.bookId,
+    bookTitle: data.bookTitle || '',
+    bookAuthor: data.bookAuthor || '',
+    bookCover: data.bookCover || '',
+    requesterId: data.requesterId,
+    requesterName: data.requesterName || data.requesterUsername || '',
+    requesterAvatar: data.requesterAvatar || '',
+    returnDate: data.returnDate || '',
+    createdAt: Date.now(),
+    read: false,
+  });
+  writeNotifications(data.ownerId, ownerNotifs);
+
+  return request;
+};
+
+export const respondToRequest = (requestId, accept) => {
+  const requests = readRequests();
+  const req = requests.find((r) => String(r.id) === String(requestId));
+  if (!req) return null;
+
+  const next = requests.map((r) =>
+    String(r.id) === String(requestId)
+      ? { ...r, status: accept ? 'accepted' : 'denied', respondedAt: Date.now() }
+      : r
+  );
+  writeRequests(next);
+
+  const requesterNotifs = readNotifications(req.requesterId);
+  requesterNotifs.unshift({
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    type: accept ? 'request-accepted' : 'request-denied',
+    requestId: req.id,
+    bookId: req.bookId,
+    bookTitle: req.bookTitle,
+    bookAuthor: req.bookAuthor,
+    bookCover: req.bookCover,
+    ownerId: req.ownerId,
+    ownerName: req.ownerName || req.ownerUsername,
+    returnDate: req.returnDate,
+    createdAt: Date.now(),
+    read: false,
+  });
+  writeNotifications(req.requesterId, requesterNotifs);
+
+  return next.find((r) => String(r.id) === String(requestId));
+};
+
+export const respondToBookRequest = async (request, accept, sessionId) => {
+  if (!request) return;
+  respondToRequest(request.id, accept);
+
+  if (accept) {
+    try {
+      await fetch(`${API_BASE}/share`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(sessionId ? { SessionID: sessionId } : {}),
+        },
+        body: JSON.stringify({
+          book_id: Number(request.bookId),
+          taker_id: Number(request.requesterId),
+          final_date: request.returnDate || null,
+        }),
+      });
+      window.dispatchEvent(new Event('books-updated'));
+      window.dispatchEvent(new Event('requests-updated'));
+    } catch (e) {
+      console.error('Не удалось создать /share:', e);
+    }
+  }
+};
+
+// ==== ДЕДЛАЙНЫ ВОЗВРАТА ====
+
+const getLocalTodayStr = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+// Уведомления "время сдать книгу" для обеих сторон
+const checkReturnDeadlines = (allShares, bookMap, userMap, meId) => {
+  if (!meId) return;
+  const todayStr = getLocalTodayStr();
+
+  allShares.forEach((share) => {
+    if (!share || !share.final_date) return;
+
+    const finalDate = String(share.final_date).trim();
+    if (!finalDate) return;
+
+    // Ещё не время
+    if (todayStr < finalDate) return;
+
+    const giverId = share.giver_id != null ? String(share.giver_id) : '';
+    const takerId = share.taker_id != null ? String(share.taker_id) : '';
+
+    // Обрабатываем только передачи, где участвую я
+    if (giverId !== meId && takerId !== meId) return;
+
+    const book = bookMap[share.book_id];
+    const giver = userMap[giverId];
+    const taker = userMap[takerId];
+
+    const baseNotif = {
+      shareId: share.id,
+      bookId: share.book_id,
+      bookTitle: book?.title || '',
+      bookAuthor: book?.author || '',
+      bookCover: book?.cover || '',
+      returnDate: finalDate,
+      createdAt: Date.now(),
+      read: false,
+    };
+
+    // Владелец (тот, кто отдал) — «Вам вернёт @taker»
+    if (giverId === meId) {
+      const notifs = readNotifications(giverId);
+      const exists = notifs.some(
+        (n) =>
+          n.type === 'return-due-owner' &&
+          String(n.shareId) === String(share.id)
+      );
+      if (!exists) {
+        notifs.unshift({
+          ...baseNotif,
+          id: Date.now() + Math.floor(Math.random() * 100000),
+          type: 'return-due-owner',
+          otherUserId: takerId,
+          otherName: taker
+            ? `@${taker.username || taker.name || `user${takerId}`}`
+            : `@user${takerId}`,
+          otherAvatar: extractAvatar(taker),
+        });
+        writeNotifications(giverId, notifs);
+      }
+    }
+
+    // Получатель (тот, кто взял) — «Вернуть @giver»
+    if (takerId === meId) {
+      const notifs = readNotifications(takerId);
+      const exists = notifs.some(
+        (n) =>
+          n.type === 'return-due-borrower' &&
+          String(n.shareId) === String(share.id)
+      );
+      if (!exists) {
+        notifs.unshift({
+          ...baseNotif,
+          id: Date.now() + Math.floor(Math.random() * 100000),
+          type: 'return-due-borrower',
+          otherUserId: giverId,
+          otherName: giver
+            ? `@${giver.username || giver.name || `user${giverId}`}`
+            : `@user${giverId}`,
+          otherAvatar: extractAvatar(giver),
+        });
+        writeNotifications(takerId, notifs);
+      }
+    }
+  });
+};
+
+// ==== helpers ====
 export function syncGivenBooks() {
   return false;
 }
@@ -97,11 +305,15 @@ export function useBooks(userId) {
   const headers = sessionId ? { SessionID: sessionId } : {};
 
   const [books, setBooks] = useState([]);
+  const [allBooks, setAllBooks] = useState([]);
+  const [allShares, setAllShares] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const loadBooks = useCallback(async () => {
     if (!effectiveUserId) {
       setBooks([]);
+      setAllBooks([]);
+      setAllShares([]);
       return;
     }
     setLoading(true);
@@ -116,16 +328,10 @@ export function useBooks(userId) {
       const sharesData = sharesRes.ok ? await sharesRes.json() : [];
       const usersData = usersRes.ok ? await usersRes.json() : [];
 
-      const allBooks = toArray(booksData, ['books', 'book', 'items', 'results']);
-      const allShares = toArray(sharesData, [
-        'shares',
-        'share',
-        'items',
-        'results',
-      ]);
+      const allBooksRaw = toArray(booksData, ['books', 'book', 'items', 'results']);
+      const allSharesRaw = toArray(sharesData, ['shares', 'share', 'items', 'results']);
       const apiUsers = toArray(usersData, ['users', 'results', 'items']);
 
-      // Объединяем пользователей с локальным кэшем, отдавая приоритет свежим данным с API
       const cacheUsers = readUsersCache();
       const userMap = {};
 
@@ -140,17 +346,14 @@ export function useBooks(userId) {
       });
 
       const allUsers = Object.values(userMap);
-
       try {
         if (allUsers.length > 0) {
           localStorage.setItem('usersCache', JSON.stringify(allUsers));
         }
-      } catch {
-        // ignore
-      }
+      } catch {}
 
       const bookMap = {};
-      allBooks.forEach((b) => {
+      allBooksRaw.forEach((b) => {
         bookMap[b.id] = {
           ...b,
           cover: extractCover(b),
@@ -164,14 +367,13 @@ export function useBooks(userId) {
 
       const meId = String(effectiveUserId);
 
-      allShares.forEach((share) => {
+      allSharesRaw.forEach((share) => {
         const book = bookMap[share.book_id];
         if (!book) return;
 
         const giverId = share.giver_id != null ? String(share.giver_id) : '';
         const takerId = share.taker_id != null ? String(share.taker_id) : '';
 
-        // Я отдал книгу
         if (giverId === meId) {
           book.is_taken = true;
           book.given_to_id = share.taker_id;
@@ -188,7 +390,6 @@ export function useBooks(userId) {
           book.share_id = share.id;
         }
 
-        // Мне отдали книгу
         if (takerId === meId) {
           book.is_borrowed = true;
           book.borrowed_from_id = share.giver_id;
@@ -206,12 +407,17 @@ export function useBooks(userId) {
         }
       });
 
+      // Проверяем дедлайны и создаём уведомления
+      checkReturnDeadlines(allSharesRaw, bookMap, userMap, meId);
+
       const visible = Object.values(bookMap).filter(
         (b) =>
           String(b.owner_id ?? b.user_id ?? '') === meId || b.is_borrowed
       );
 
       setBooks(visible);
+      setAllBooks(Object.values(bookMap));
+      setAllShares(allSharesRaw);
     } catch (e) {
       console.error('Ошибка загрузки книг:', e);
     } finally {
@@ -227,10 +433,13 @@ export function useBooks(userId) {
     if (!effectiveUserId) return;
     const timer = setInterval(loadBooks, 30000);
     const onFocus = () => loadBooks();
+    const onBooksUpdated = () => loadBooks();
     window.addEventListener('focus', onFocus);
+    window.addEventListener('books-updated', onBooksUpdated);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('books-updated', onBooksUpdated);
     };
   }, [loadBooks, effectiveUserId]);
 
@@ -300,7 +509,18 @@ export function useBooks(userId) {
             headers: { 'Content-Type': 'application/json', ...headers },
             body: JSON.stringify({ share_id: Number(shareId) }),
           });
-          if (res.ok) await loadBooks();
+          if (res.ok) {
+            // Убираем уведомления этой книги у всех участников
+            const currentBook = books.find((b) => String(b.id) === String(id));
+            removeBookNotifications(effectiveUserId, id);
+            if (currentBook?.given_to_id != null) {
+              removeBookNotifications(currentBook.given_to_id, id);
+            }
+            if (currentBook?.borrowed_from_id != null) {
+              removeBookNotifications(currentBook.borrowed_from_id, id);
+            }
+            await loadBooks();
+          }
         } catch (e) {
           console.error(e);
         }
@@ -338,6 +558,8 @@ export function useBooks(userId) {
 
   return {
     books,
+    allBooks,
+    allShares,
     loading,
     handleAddBook,
     handleDeleteBook,
