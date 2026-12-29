@@ -1,191 +1,240 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import './EditBookPage.css';
 
+const LANGUAGES = [
+  'Русский', 'Английский', 'Французский', 'Немецкий', 'Испанский',
+  'Итальянский', 'Португальский', 'Китайский', 'Японский', 'Корейский',
+  'Арабский', 'Турецкий', 'Польский', 'Украинский', 'Белорусский',
+  'Казахский', 'Нидерландский', 'Шведский', 'Норвежский', 'Датский',
+  'Финский', 'Чешский', 'Греческий', 'Иврит', 'Хинди', 'Вьетнамский',
+  'Тайский',
+];
+
+const GENRES = [
+  'Классика', 'Роман', 'Фантастика', 'Фэнтези', 'Научная фантастика',
+  'Детектив', 'Триллер', 'Ужасы', 'Мистика', 'Приключения',
+  'Исторический роман', 'Нон-фикшн', 'Биография', 'Мемуары', 'История',
+  'Психология', 'Философия', 'Научпоп', 'Поэзия', 'Драма', 'Комедия',
+  'Сатира', 'Детская литература', 'Подростковая литература',
+  'Саморазвитие', 'Бизнес', 'Комиксы', 'Манга', 'Кулинария',
+  'Путешествия', 'Религия', 'Эзотерика',
+];
+
+function SearchableSelect({ id, label, value, onChange, options, placeholder }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState(value || '');
+  const wrapperRef = useRef(null);
+
+  useEffect(() => {
+    setQuery(value || '');
+  }, [value]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const q = (query || '').trim().toLowerCase();
+  const filtered = q
+    ? options.filter((opt) => opt.toLowerCase().includes(q))
+    : options;
+
+  return (
+    <div
+      className="formGroup"
+      ref={wrapperRef}
+      style={{ position: 'relative' }}
+    >
+      <label htmlFor={id}>{label}</label>
+      <input
+        type="text"
+        id={id}
+        value={query}
+        placeholder={placeholder}
+        className="inputField"
+        autoComplete="off"
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          const val = e.target.value;
+          setQuery(val);
+          onChange(val);
+          setOpen(true);
+        }}
+      />
+
+      {open && (
+        <div className="searchable-dropdown">
+          {filtered.length === 0 ? (
+            <div className="searchable-empty">
+              Ничего не найдено — можно оставить свой вариант
+            </div>
+          ) : (
+            filtered.map((opt) => (
+              <button
+                type="button"
+                key={opt}
+                className={`searchable-option ${
+                  opt === value ? 'selected' : ''
+                }`}
+                onClick={() => {
+                  setQuery(opt);
+                  onChange(opt);
+                  setOpen(false);
+                }}
+              >
+                {opt}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      <style>{`
+        .searchable-dropdown{position:absolute;top:100%;left:0;right:0;max-height:210px;overflow-y:auto;background:#fff;color:#1f2937;border:1px solid rgba(128,128,128,.35);border-radius:10px;margin-top:4px;z-index:1000;box-shadow:0 10px 26px rgba(0,0,0,.22);}
+        body.dark-theme .searchable-dropdown,html.dark-theme .searchable-dropdown{background:#181c26;color:#f3f4f6;border-color:rgba(255,255,255,.15);}
+        .searchable-option{display:block;width:100%;text-align:left;padding:9px 12px;background:transparent;border:none;border-bottom:1px solid rgba(128,128,128,.12);color:inherit;cursor:pointer;font-size:14px;}
+        .searchable-option:last-child{border-bottom:none;}
+        .searchable-option:hover,.searchable-option.selected{background:rgba(99,102,241,.15);}
+        .searchable-empty{padding:10px 12px;font-size:13px;opacity:.75;}
+      `}</style>
+    </div>
+  );
+}
+
 export function EditBookPage({ books = [], onUpdateBook }) {
-  // 1. Получаем ID книги из URL-адреса страницы 
-  const { id } = useParams();
-
-  // 2. Функция для перехода на другие страницы 
   const navigate = useNavigate();
+  const { id } = useParams();
+  const book = books.find((b) => String(b.id) === String(id));
 
-  // 3. Ищем нужную книгу в массиве книг по её ID.
-  // Приводим оба ID к строке, чтобы сравнить "5" и 5 без ошибок типа данных.
-  const currentBook = books.find((b) => String(b.id) === String(id));
-
-  // 4. Переменные состояния (стейты) для каждого поля формы
-  const [cover, setCover] = useState('');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [year, setYear] = useState('');
-  const [genre, setGenre] = useState('');
+  const [cover, setCover] = useState('');
   const [language, setLanguage] = useState('');
-  const [pages, setPages] = useState('');
-  const [description, setDescription] = useState('');
+  const [genre, setGenre] = useState('');
 
-  // 5. Когда страница загрузилась (или изменилась текущая книга),
-  // заполняем поля формы текущими данными этой книги
   useEffect(() => {
-    if (currentBook) {
-      setCover(currentBook.cover || currentBook.image || '');
-      setTitle(currentBook.title || '');
-      setAuthor(currentBook.author || '');
-      setYear(currentBook.year || '');
-      setGenre(currentBook.genre || '');
-      setLanguage(currentBook.language || '');
-      setPages(currentBook.pages || '');
-      setDescription(currentBook.description || '');
+    if (book) {
+      setTitle(book.title || '');
+      setAuthor(book.author || '');
+      setYear(book.year || book.release_year || '');
+      setCover(book.cover || book.image || '');
+      setLanguage(book.language || '');
+      setGenre(book.genre || '');
     }
-  }, [currentBook]);
+  }, [book]);
 
-  // 6. Если книга с таким ID не найдена, показываем сообщение об ошибке
-  if (!currentBook) {
+  if (!book) {
     return (
-      <div style={{ padding: '40px', textAlign: 'center' }}>
-        <h2>Книга не найдена</h2>
-        <button onClick={() => navigate('/')}>Вернуться в каталог</button>
+      <div className="editbook-pageContainer">
+        <button
+          type="button"
+          className="back-btn"
+          onClick={() => navigate('/')}
+        >
+          <ArrowLeft size={18} />
+          <span>Назад</span>
+        </button>
+        <div className="pageContainer">
+          <h2>Книга не найдена</h2>
+        </div>
       </div>
     );
   }
 
-  // 7. Функция отправки формы редактирования
   const handleSubmit = (e) => {
-    // Отменяем стандартное поведение браузера (чтобы страница не перезагружалась)
     e.preventDefault();
-
-    // Собираем объект с обновленными данными из стейтов
     const updatedData = {
-      cover,
-      title,
-      author,
-      year,
-      genre,
-      language,
-      pages,
-      description,
+      title: title.trim(),
+      author: author.trim(),
+      year: year.trim(),
+      cover: cover.trim(),
+      language: language.trim(),
+      genre: genre.trim(),
     };
-
-    // Вызываем функцию родительского компонента для обновления книги в общем списке
-    onUpdateBook(currentBook.id, updatedData);
-
-    // Переходим обратно на страницу просмотра этой книги
-    navigate(`/book/${currentBook.id}`);
+    onUpdateBook(book.id, updatedData);
+    navigate(`/book/${book.id}`);
   };
 
   return (
     <div className="editbook-pageContainer">
-      {/* Кнопка возврата на предыдущую страницу */}
-      <button className="back-btn" onClick={() => navigate(-1)}>
-        <ArrowLeft size={18} /> Назад
+      <button type="button" className="back-btn" onClick={() => navigate(-1)}>
+        <ArrowLeft size={18} />
+        <span>Назад</span>
       </button>
-
-      <div className="editbook-card">
-        <h2>Редактировать книгу</h2>
-
-        <form className="editbook-form" onSubmit={handleSubmit}>
-
-          {/* 1. Название книги */}
+      <div className="pageContainer">
+        <h2>Редактирование книги</h2>
+        <form className="bookForm" onSubmit={handleSubmit}>
           <div className="formGroup">
-            <label>Название книги *</label>
+            <label htmlFor="title">Название книги *</label>
             <input
               type="text"
-              className="inputField"
-              required
+              id="title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Введите название"
-            />
-          </div>
-
-          {/* 2. Автор */}
-          <div className="formGroup">
-            <label>Автор *</label>
-            <input
-              type="text"
               className="inputField"
               required
+            />
+          </div>
+          <div className="formGroup">
+            <label htmlFor="author">Автор</label>
+            <input
+              type="text"
+              id="author"
               value={author}
               onChange={(e) => setAuthor(e.target.value)}
-              placeholder="Имя автора"
+              className="inputField"
             />
           </div>
-
-          {/* 3. Ссылка на обложку */}
           <div className="formGroup">
-            <label>Ссылка на обложку (URL)</label>
+            <label htmlFor="cover">Ссылка на обложку (URL)</label>
             <input
               type="url"
-              className="inputField"
+              id="cover"
               value={cover}
               onChange={(e) => setCover(e.target.value)}
-              placeholder="https://example.com/cover.jpg"
-            />
-          </div>
-
-          {/* 4. Год издания и 5. Жанр  */}
-          <div className="formRow">
-            <div className="formGroup">
-              <label>Год издания</label>
-              <input
-                type="number"
-                className="inputField"
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                placeholder="1933"
-              />
-            </div>
-
-            <div className="formGroup">
-              <label>Жанр</label>
-              <input
-                type="text"
-                className="inputField"
-                value={genre}
-                onChange={(e) => setGenre(e.target.value)}
-                placeholder="Например, Роман"
-              />
-            </div>
-          </div>
-
-          {/* 6. Язык и 7. Страницы  */}
-          <div className="formRow">
-            <div className="formGroup">
-              <label>Язык</label>
-              <input
-                type="text"
-                className="inputField"
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                placeholder="Русский"
-              />
-            </div>
-
-            <div className="formGroup">
-              <label>Количество страниц</label>
-              <input
-                type="number"
-                className="inputField"
-                value={pages}
-                onChange={(e) => setPages(e.target.value)}
-                placeholder="350"
-              />
-            </div>
-          </div>
-
-          {/* 8. Описание */}
-          <div className="formGroup">
-            <label>Описание</label>
-            <textarea
-              rows="4"
               className="inputField"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Краткое описание книги..."
             />
           </div>
-
-          {/* Кнопка отправки формы */}
+          <div className="formGroup">
+            <label htmlFor="year">Год издания</label>
+            <input
+              type="number"
+              id="year"
+              value={year}
+              onChange={(e) => setYear(e.target.value)}
+              className="inputField"
+            />
+          </div>
+          <div style={{ display: 'flex', gap: '1rem' }}>
+            <div style={{ flex: 1 }}>
+              <SearchableSelect
+                id="language"
+                label="Язык"
+                value={language}
+                onChange={setLanguage}
+                options={LANGUAGES}
+                placeholder="Начните вводить язык..."
+              />
+            </div>
+            <div style={{ flex: 1 }}>
+              <SearchableSelect
+                id="genre"
+                label="Жанр"
+                value={genre}
+                onChange={setGenre}
+                options={GENRES}
+                placeholder="Начните вводить жанр..."
+              />
+            </div>
+          </div>
           <button type="submit" className="submitBtn">
             Сохранить изменения
           </button>

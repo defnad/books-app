@@ -188,7 +188,6 @@ export function BookPage({ books = [], onUpdateBook, onDeleteBook, onAddBook }) 
       cover,
       language: book.language || '',
       genre: book.genre || '',
-      pages: book.pages || '',
       description: book.description || '',
     });
     navigate('/');
@@ -290,9 +289,6 @@ export function BookPage({ books = [], onUpdateBook, onDeleteBook, onAddBook }) 
             </p>
             <p style={{ margin: 0 }}>
               <strong>Язык:</strong> {book.language || '—'}
-            </p>
-            <p style={{ margin: 0 }}>
-              <strong>Количество страниц:</strong> {book.pages || '—'}
             </p>
             {!isOwnedByMe && ownerLabel && (
               <p style={{ margin: 0 }}>
