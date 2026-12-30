@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useCookies } from 'react-cookie';
 import {
@@ -8,17 +8,33 @@ import {
   Plus,
   Search,
   BookOpen,
+  Send,
+  Check,
+  X,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext';
+import { extractAvatar } from '../../context/UserContext';
+import {
+  readRequests,
+  createBookRequest,
+  respondToBookRequest,
+} from '../../context/useBooks';
 import { BookPickerModal } from './BookPickerModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { GiveBookModal } from './GiveBookModal';
-import { extractAvatar } from '../../context/UserContext';
 import './CatalogPage.css';
 
 const API_URL = import.meta.env.DEV
   ? '/api'
   : 'https://books-solaris.sherstde.ru/api';
+
+const getTodayStr = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
 
 const formatDate = (iso) => {
   if (!iso) return '';
@@ -30,9 +46,7 @@ const formatDate = (iso) => {
 const getUserId = (u) => u?.id ?? u?.user_id ?? u?.userId;
 
 const getUserHandle = (u) => {
-  const raw = String(
-    u?.username || u?.login || u?.name || u?.user_name || ''
-  ).trim();
+  const raw = String(u?.username || u?.login || u?.name || u?.user_name || '').trim();
   if (!raw) return '';
   return raw.startsWith('@') ? raw : `@${raw}`;
 };
@@ -69,6 +83,8 @@ const MiniAvatar = ({ src, size = 16 }) => {
 
 export function CatalogPage({
   books = [],
+  allBooks = [],
+  allShares = [],
   onDeleteBook,
   onUpdateBook,
   searchQuery = '',
@@ -95,16 +111,35 @@ export function CatalogPage({
   const [giveModalOpen, setGiveModalOpen] = useState(false);
   const [giveLockBookId, setGiveLockBookId] = useState(null);
 
+  // === Запросы ===
+  const [requestsList, setRequestsList] = useState(() => readRequests());
+  const [requestModal, setRequestModal] = useState({ open: false, book: null });
+  const [requestReturnDate, setRequestReturnDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 14);
+    return d.toISOString().split('T')[0];
+  });
+
+  useEffect(() => {
+    const reload = () => setRequestsList(readRequests());
+    window.addEventListener('requests-updated', reload);
+    window.addEventListener('storage', reload);
+    window.addEventListener('books-updated', reload);
+    return () => {
+      window.removeEventListener('requests-updated', reload);
+      window.removeEventListener('storage', reload);
+      window.removeEventListener('books-updated', reload);
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-
     const loadUsers = async () => {
       setUsersLoading(true);
       try {
         const headers = sessionId ? { SessionID: sessionId } : {};
         let res = await fetch(`${API_URL}/users`, { headers });
         if (!res.ok) res = await fetch(`${API_URL}/users`);
-
         if (res.ok) {
           const data = await res.json();
           const list = normalizeUsers(data);
@@ -112,30 +147,23 @@ export function CatalogPage({
             setAllUsers(list);
             try {
               localStorage.setItem('usersCache', JSON.stringify(list));
-            } catch {
-              // ignore
-            }
+            } catch {}
           }
         }
-      } catch {
-        // ignore
-      } finally {
+      } catch {}
+      finally {
         if (!cancelled) setUsersLoading(false);
       }
     };
-
     loadUsers();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [sessionId]);
 
   const normalizedUserQuery = userQuery.trim().toLowerCase().replace(/^@/, '');
+
   const foundUsers = normalizedUserQuery
     ? allUsers.filter((u) => {
-        const uname = String(u.username || u.login || u.name || '')
-          .toLowerCase()
-          .replace(/^@/, '');
+        const uname = String(u.username || u.login || u.name || '').toLowerCase().replace(/^@/, '');
         const realName = String(u.name || '').toLowerCase();
         const uemail = String(u.email || '').toLowerCase();
         return (
@@ -144,6 +172,41 @@ export function CatalogPage({
           uemail.includes(normalizedUserQuery)
         );
       })
+    : [];
+
+  const myRequests = useMemo(
+    () => requestsList.filter((r) => String(r.requesterId) === String(currentUserId)),
+    [requestsList, currentUserId]
+  );
+  const incomingRequests = useMemo(
+    () => requestsList.filter((r) => String(r.ownerId) === String(currentUserId)),
+    [requestsList, currentUserId]
+  );
+
+  const hasPendingRequestFor = (bookId) =>
+    myRequests.some(
+      (r) =>
+        String(r.bookId) === String(bookId) &&
+        String(r.requesterId) === String(currentUserId) &&
+        r.status === 'pending'
+    );
+
+  const isBookBusy = (book) =>
+    (allShares || []).some((s) => String(s.book_id) === String(book.id));
+
+  const isOwnedByMe = (book) =>
+    String(book?.owner_id ?? book?.user_id ?? '') === String(currentUserId);
+
+  const foundBooks = normalizedUserQuery
+    ? (allBooks || [])
+        .filter((b) => {
+          if (!b || !b.title) return false;
+          if (isOwnedByMe(b)) return false;
+          const title = String(b.title || '').toLowerCase();
+          const author = String(b.author || '').toLowerCase();
+          return title.includes(normalizedUserQuery) || author.includes(normalizedUserQuery);
+        })
+        .slice(0, 10)
     : [];
 
   useEffect(() => {
@@ -159,39 +222,33 @@ export function CatalogPage({
     }
   }, [location.state]);
 
-  // === Классификация книг ===
-  const isOwnedByMe = (book) =>
-    String(book?.owner_id ?? book?.user_id ?? '') === String(currentUserId);
-
   const isGivenByMe = (book) => isOwnedByMe(book) && Boolean(book?.is_taken);
-
-  const isBorrowedByMe = (book) =>
-    Boolean(book?.is_borrowed) && !isOwnedByMe(book);
-
+  const isBorrowedByMe = (book) => Boolean(book?.is_borrowed) && !isOwnedByMe(book);
   const isOnShelf = (book) => !book?.is_taken && !book?.is_borrowed;
 
-  // Счётчики: «Мои книги» = все книги, «Отдано» = отданные, «Взято» = взятые
+  // Счётчики для вкладок
+  const shelfCount = books.filter((b) => isOwnedByMe(b) && isOnShelf(b)).length;
   const myCount = books.length;
   const givenCount = books.filter((b) => isGivenByMe(b)).length;
   const takenCount = books.filter((b) => isBorrowedByMe(b)).length;
+  const requestsCount =
+    myRequests.filter((r) => r.status === 'pending').length +
+    incomingRequests.filter((r) => r.status === 'pending').length;
 
   const query = searchQuery.toLowerCase().trim();
 
   const filteredBooks = books.filter((book) => {
-    // «Мои книги» — показываем ВСЕ книги пользователя (свои + отданные + взятые)
+    if (activeTab === 'shelf' && !(isOwnedByMe(book) && isOnShelf(book))) return false;
     if (activeTab === 'given' && !isGivenByMe(book)) return false;
     if (activeTab === 'taken' && !isBorrowedByMe(book)) return false;
 
     if (query === '') return true;
-
     const title = book.title ? book.title.toLowerCase() : '';
     const author = book.author ? book.author.toLowerCase() : '';
     return title.includes(query) || author.includes(query);
   });
 
-  const myBooksForPicker = books.filter(
-    (b) => isOwnedByMe(b) && !b.is_taken
-  );
+  const myBooksForPicker = books.filter((b) => isOwnedByMe(b) && !b.is_taken);
 
   const openPicker = (mode) => {
     setPickerMode(mode);
@@ -203,18 +260,10 @@ export function CatalogPage({
     const realId = target ? target.id : bookId;
 
     if (pickerMode === 'given') {
-      onUpdateBook(realId, {
-        is_taken: true,
-        is_borrowed: false,
-        ...extraData,
-      });
+      onUpdateBook(realId, { is_taken: true, is_borrowed: false, ...extraData });
     }
     if (pickerMode === 'taken') {
-      onUpdateBook(realId, {
-        is_taken: false,
-        is_borrowed: true,
-        ...extraData,
-      });
+      onUpdateBook(realId, { is_taken: false, is_borrowed: true, ...extraData });
     }
     setIsPickerOpen(false);
   };
@@ -222,6 +271,54 @@ export function CatalogPage({
   const openGiveModal = (bookId = null) => {
     setGiveLockBookId(bookId ? String(bookId) : null);
     setGiveModalOpen(true);
+  };
+
+  const openRequestModal = (book) => {
+    const d = new Date();
+    d.setDate(d.getDate() + 14);
+    setRequestReturnDate(d.toISOString().split('T')[0]);
+    setRequestModal({ open: true, book });
+  };
+
+  const closeRequestModal = () => setRequestModal({ open: false, book: null });
+
+  const submitBookRequest = () => {
+    const book = requestModal.book;
+    if (!book) return;
+    const ownerId = book.owner_id ?? book.user_id;
+    const owner = allUsers.find((u) => String(getUserId(u)) === String(ownerId));
+
+    const requesterName = cookies.userName || localStorage.getItem('profileName') || '';
+    const requesterUsername =
+      cookies.userUsername || localStorage.getItem('profileUsername') || '';
+    const requesterAvatar = localStorage.getItem('profileAvatar') || '';
+
+    createBookRequest({
+      bookId: book.id,
+      bookTitle: book.title || '',
+      bookAuthor: book.author || '',
+      bookCover: book.cover || book.image || book.cover_url || book.image_url || '',
+      ownerId,
+      ownerName: owner?.name || owner?.username || '',
+      ownerUsername: owner ? getUserHandle(owner) : '',
+      ownerAvatar: owner ? getUserAvatar(owner) : '',
+      requesterId: currentUserId,
+      requesterName,
+      requesterUsername,
+      requesterAvatar,
+      returnDate: requestReturnDate,
+    });
+
+    closeRequestModal();
+    setActiveTab('requests');
+  };
+
+  const handleAcceptRequest = async (req) => {
+    await respondToBookRequest(req, true, sessionId);
+  };
+
+  const handleDenyRequest = async (req) => {
+    await respondToBookRequest(req, false, sessionId);
   };
 
   const handleConfirmDelete = () => {
@@ -236,14 +333,12 @@ export function CatalogPage({
     window.confirm = () => true;
 
     if (borrowed || given) {
-      // Взятые или отданные — вернуть, а не удалить
       onUpdateBook(book.id, {
         is_taken: false,
         is_borrowed: false,
         share_id: book.share_id,
       });
     } else if (owned && onDeleteBook) {
-      // Своя книга на полке — удалить
       onDeleteBook(book.id);
     }
 
@@ -278,12 +373,7 @@ export function CatalogPage({
     const borrowed = isBorrowedByMe(book);
     const given = owned && Boolean(book.is_taken);
 
-    const cover =
-      book.cover ||
-      book.image ||
-      book.cover_url ||
-      book.image_url ||
-      '';
+    const cover = book.cover || book.image || book.cover_url || book.image_url || '';
 
     const metaParts = [];
     if (book.genre) metaParts.push(book.genre);
@@ -292,7 +382,6 @@ export function CatalogPage({
 
     let statusText = t('catalog.statusMy', 'У меня');
     let statusClass = 'status-badge my-status';
-
     if (borrowed) {
       statusText = t('catalog.statusTaken', 'Взята');
       statusClass = 'status-badge taken-status';
@@ -323,20 +412,10 @@ export function CatalogPage({
                 src={cover}
                 alt={book.title}
                 className="book-cover"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
               />
             ) : (
-              <div
-                className="book-cover"
-                style={{
-                  background: 'rgba(128,128,128,0.15)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
+              <div className="book-cover" style={{ background: 'rgba(128,128,128,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <BookOpen size={34} />
               </div>
             )}
@@ -347,85 +426,53 @@ export function CatalogPage({
             <p className="book-author">{book.author}</p>
 
             {metaLine && (
-              <p
-                className="book-recipient"
-                style={{ fontSize: '12px', opacity: 0.75, margin: '2px 0' }}
-              >
+              <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.75, margin: '2px 0' }}>
                 {metaLine}
               </p>
             )}
 
             {given && recipientLabel && (
-              <p
-                className="book-recipient"
-                style={{ fontSize: '12px', opacity: 0.85, margin: '4px 0' }}
-              >
-                {t('catalog.toWhom', 'Кому')}:{' '}
-                <MiniAvatar src={book.given_to_avatar} size={16} />
+              <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.85, margin: '4px 0' }}>
+                {t('catalog.toWhom', 'Кому')}: <MiniAvatar src={book.given_to_avatar} size={16} />
                 <strong>{recipientLabel}</strong>
               </p>
             )}
 
             {given && book.return_date && (
-              <p
-                className="book-recipient"
-                style={{ fontSize: '12px', opacity: 0.85, margin: '2px 0' }}
-              >
-                {t('catalog.until', 'До')}:{' '}
-                <strong>{formatDate(book.return_date)}</strong>
+              <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.85, margin: '2px 0' }}>
+                {t('catalog.until', 'До')}: <strong>{formatDate(book.return_date)}</strong>
               </p>
             )}
 
             {borrowed && ownerLabel && (
-              <p
-                className="book-recipient"
-                style={{ fontSize: '12px', opacity: 0.85, margin: '4px 0' }}
-              >
-                {t('catalog.fromWhom', 'От')}:{' '}
-                <MiniAvatar src={book.borrowed_from_avatar} size={16} />
+              <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.85, margin: '4px 0' }}>
+                {t('catalog.fromWhom', 'От')}: <MiniAvatar src={book.borrowed_from_avatar} size={16} />
                 <strong>{ownerLabel}</strong>
               </p>
             )}
 
             {borrowed && book.return_date && (
-              <p
-                className="book-recipient"
-                style={{ fontSize: '12px', opacity: 0.85, margin: '2px 0' }}
-              >
-                {t('catalog.until', 'До')}:{' '}
-                <strong>{formatDate(book.return_date)}</strong>
+              <p className="book-recipient" style={{ fontSize: '12px', opacity: 0.85, margin: '2px 0' }}>
+                {t('catalog.until', 'До')}: <strong>{formatDate(book.return_date)}</strong>
               </p>
             )}
 
             <div className="book-footer">
               <span className={statusClass}>{statusText}</span>
-
               {(owned || borrowed) && (
                 <div className="more-menu-container">
-                  <button
-                    className="more-btn"
-                    onClick={(e) => toggleMenu(e, book.id)}
-                  >
+                  <button className="more-btn" onClick={(e) => toggleMenu(e, book.id)}>
                     <MoreVertical size={18} />
                   </button>
-
                   {activeMenuId === book.id && (
                     <div className="dropdown-menu">
                       {owned && !book.is_taken && (
-                        <button
-                          className="dropdown-item"
-                          onClick={(e) => handleEditClick(e, book.id)}
-                        >
-                          <Edit size={16} />{' '}
-                          {t('common.edit', 'Редактировать')}
+                        <button className="dropdown-item" onClick={(e) => handleEditClick(e, book.id)}>
+                          <Edit size={16} /> {t('common.edit', 'Редактировать')}
                         </button>
                       )}
-                      <button
-                        className="dropdown-item delete-item"
-                        onClick={(e) => handleDeleteClick(e, book)}
-                      >
-                        <Trash2 size={16} />{' '}
-                        {borrowed || given
+                      <button className="dropdown-item delete-item" onClick={(e) => handleDeleteClick(e, book)}>
+                        <Trash2 size={16} /> {borrowed || given
                           ? t('catalog.returnBook', 'Вернуть')
                           : t('common.delete', 'Удалить')}
                       </button>
@@ -445,34 +492,18 @@ export function CatalogPage({
       {bookList.map(renderBookCard)}
       {showAddPlaceholder && (
         <div className="book-card add-card-placeholder">
-          {activeTab === 'my' ? (
+          {activeTab === 'my' || activeTab === 'shelf' ? (
             <Link to="/addbook" className="add-card-link">
               <div className="add-placeholder-content">
-                <span className="plus-icon">
-                  <Plus size={24} />
-                </span>
+                <span className="plus-icon"><Plus size={24} /></span>
                 <p>{t('catalog.addBook', 'Добавить книгу')}</p>
               </div>
             </Link>
-          ) : activeTab === 'given' ? (
+          ) : (
             <div className="add-card-link" onClick={() => openGiveModal()}>
               <div className="add-placeholder-content">
-                <span className="plus-icon">
-                  <Plus size={24} />
-                </span>
+                <span className="plus-icon"><Plus size={24} /></span>
                 <p>{t('catalog.giveBook', 'Отдать книгу')}</p>
-              </div>
-            </div>
-          ) : (
-            <div
-              className="add-card-link"
-              onClick={() => openPicker(activeTab)}
-            >
-              <div className="add-placeholder-content">
-                <span className="plus-icon">
-                  <Plus size={24} />
-                </span>
-                <p>{t('catalog.chooseBook', 'Выбрать книгу')}</p>
               </div>
             </div>
           )}
@@ -483,154 +514,150 @@ export function CatalogPage({
 
   const tabLabels = {
     my: `${t('catalog.myBooks', 'Мои книги')} (${myCount})`,
+    shelf: `${t('catalog.shelf', 'На полке')} (${shelfCount})`,
     given: `${t('catalog.given', 'Отдано')} (${givenCount})`,
     taken: `${t('catalog.taken', 'Взято')} (${takenCount})`,
+    requests: `${t('catalog.requests', 'Запросы')} (${requestsCount})`,
   };
 
   return (
     <>
+      {/* Поиск пользователей и книг */}
       <div style={{ position: 'relative', marginBottom: '20px' }}>
-        <div
-          style={{
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <Search
-            size={18}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              opacity: 0.6,
-              pointerEvents: 'none',
-            }}
-          />
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <Search size={18} style={{ position: 'absolute', left: '12px', opacity: 0.6, pointerEvents: 'none' }} />
           <input
             type="text"
             className="form-input"
             value={userQuery}
             onChange={(e) => setUserQuery(e.target.value)}
-            placeholder={t(
-              'catalog.searchUsers',
-              'Поиск пользователей по юзу или почте...'
-            )}
-            style={{
-              width: '100%',
-              padding: '10px 12px 10px 38px',
-              boxSizing: 'border-box',
-              borderRadius: '8px',
-            }}
+            placeholder={t('catalog.searchUsers', 'Поиск пользователей и книг...')}
+            style={{ width: '100%', padding: '10px 12px 10px 38px', boxSizing: 'border-box', borderRadius: '8px' }}
           />
         </div>
 
         {normalizedUserQuery.length > 0 && (
           <div
             className="book-card"
-            style={{
-              marginTop: '8px',
-              padding: '12px 16px',
-              maxHeight: '260px',
-              overflowY: 'auto',
-              position: 'relative',
-              zIndex: 10,
-            }}
+            style={{ marginTop: '8px', padding: '12px 16px', maxHeight: '360px', overflowY: 'auto', position: 'relative', zIndex: 10 }}
           >
-            {usersLoading && (
-              <p className="setting-desc">
-                {t('common.loading', 'Загрузка...')}
-              </p>
-            )}
+            {usersLoading && <p className="setting-desc">{t('common.loading', 'Загрузка...')}</p>}
 
-            {!usersLoading && foundUsers.length === 0 && (
-              <p className="setting-desc" style={{ margin: 0 }}>
-                {t('catalog.noUsers', 'Никого не найдено')}
-              </p>
-            )}
-
-            {!usersLoading && foundUsers.length > 0 && (
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                {foundUsers.map((u) => {
-                  const isSelf =
-                    String(getUserId(u)) === String(currentUserId);
-                  const handle = getUserHandle(u);
-                  const av = getUserAvatar(u);
-
-                  return (
-                    <li
-                      key={getUserId(u)}
-                      style={{
-                        padding: '6px 0',
-                        borderBottom: '1px solid rgba(128,128,128,0.15)',
-                      }}
-                    >
-                      <Link
-                        to={`/user/${getUserId(u)}`}
-                        state={{ user: u }}
-                        style={{
-                          textDecoration: 'none',
-                          color: 'inherit',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
-                      >
-                        {av ? (
-                          <img
-                            src={av}
-                            alt=""
-                            style={{
-                              width: 26,
-                              height: 26,
-                              borderRadius: '50%',
-                              objectFit: 'cover',
-                              flexShrink: 0,
-                            }}
-                          />
-                        ) : (
-                          <span
-                            style={{
-                              width: 26,
-                              height: 26,
-                              borderRadius: '50%',
-                              background: '#7c3aed',
-                              color: '#fff',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: 12,
-                              fontWeight: 700,
-                              flexShrink: 0,
-                            }}
-                          >
-                            {(u.name || u.username || '?')
-                              .trim()
-                              .replace(/^@+/, '')
-                              .charAt(0)
-                              .toUpperCase() || '?'}
-                          </span>
-                        )}
-                        <span>
-                          {handle && <strong>{handle}</strong>}
-                          {u.name && u.name !== handle && (
-                            <span> — {u.name}</span>
+            {foundUsers.length > 0 && (
+              <>
+                <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.6, marginBottom: 6, letterSpacing: 0.5 }}>
+                  ПОЛЬЗОВАТЕЛИ
+                </div>
+                <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 12px' }}>
+                  {foundUsers.map((u) => {
+                    const isSelf = String(getUserId(u)) === String(currentUserId);
+                    const handle = getUserHandle(u);
+                    const av = getUserAvatar(u);
+                    return (
+                      <li key={getUserId(u)} style={{ padding: '6px 0', borderBottom: '1px solid rgba(128,128,128,0.15)' }}>
+                        <Link to={`/user/${getUserId(u)}`} state={{ user: u }} style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {av ? (
+                            <img src={av} alt="" style={{ width: 26, height: 26, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                          ) : (
+                            <span style={{ width: 26, height: 26, borderRadius: '50%', background: '#7c3aed', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
+                              {(u.name || u.username || '?').trim().replace(/^@+/, '').charAt(0).toUpperCase() || '?'}
+                            </span>
                           )}
-                          {isSelf ? ` ${t('common.you', '(ты)')}` : ''}
-                          {u.email ? ` (${u.email})` : ''}
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+                          <span>
+                            {handle && <strong>{handle}</strong>}
+                            {u.name && u.name !== handle && <span> — {u.name}</span>}
+                            {isSelf ? ` ${t('common.you', '(ты)')}` : ''}
+                            {u.email ? ` (${u.email})` : ''}
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+
+            {foundBooks.length > 0 && (
+              <>
+                <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.6, marginBottom: 6, letterSpacing: 0.5 }}>
+                  КНИГИ
+                </div>
+                <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                  {foundBooks.map((b) => {
+                    const ownerId = b.owner_id ?? b.user_id;
+                    const owner = allUsers.find((u) => String(getUserId(u)) === String(ownerId));
+                    const ownerName = owner ? getUserHandle(owner) : `@user${ownerId}`;
+                    const busy = isBookBusy(b);
+                    const pending = hasPendingRequestFor(b.id);
+                    const cover = b.cover || b.image || b.cover_url || b.image_url || '';
+
+                    return (
+                      <li key={b.id} style={{ padding: '8px 0', borderBottom: '1px solid rgba(128,128,128,0.15)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {cover ? (
+                            <img src={cover} alt="" style={{ width: 34, height: 46, objectFit: 'cover', borderRadius: 5, flexShrink: 0 }} />
+                          ) : (
+                            <div style={{ width: 34, height: 46, borderRadius: 5, background: 'rgba(128,128,128,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                              <BookOpen size={16} />
+                            </div>
+                          )}
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {b.title}
+                            </div>
+                            <div style={{ fontSize: 12, opacity: 0.7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {b.author || '—'} · {ownerName}
+                            </div>
+                          </div>
+                          {busy ? (
+                            <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 8px', borderRadius: 999, background: 'rgba(245,158,11,0.15)', color: '#d97706', flexShrink: 0 }}>
+                              Занята
+                            </span>
+                          ) : pending ? (
+                            <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 8px', borderRadius: 999, background: 'rgba(99,102,241,0.15)', color: '#6366f1', flexShrink: 0 }}>
+                              Запрос отправлен
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openRequestModal({ ...b, owner_id: ownerId })}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                padding: '6px 10px',
+                                borderRadius: 8,
+                                border: 'none',
+                                background: 'linear-gradient(135deg, #7c3aed, #a855f7)',
+                                color: '#fff',
+                                fontWeight: 600,
+                                fontSize: 12,
+                                cursor: 'pointer',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Send size={13} /> Запросить
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+
+            {!usersLoading && foundUsers.length === 0 && foundBooks.length === 0 && (
+              <p className="setting-desc" style={{ margin: 0 }}>Никого и ничего не найдено</p>
             )}
           </div>
         )}
       </div>
 
+      {/* Вкладки */}
       <div className="subheader">
         <div className="tabs">
-          {['my', 'given', 'taken'].map((tab) => (
+          {['my', 'shelf', 'given', 'taken', 'requests'].map((tab) => (
             <button
               key={tab}
               className={activeTab === tab ? 'tab-btn active' : 'tab-btn'}
@@ -641,20 +668,184 @@ export function CatalogPage({
           ))}
         </div>
 
-        {activeTab !== 'taken' && (
-          activeTab === 'my' ? (
-            <Link to="/addbook" className="add-book-btn">
-              <Plus size={16} /> {t('catalog.addBook', 'Добавить книгу')}
-            </Link>
-          ) : (
+        {(activeTab === 'my' || activeTab === 'shelf' || activeTab === 'given') && (
+          activeTab === 'given' ? (
             <button className="add-book-btn" onClick={() => openGiveModal()}>
               <Plus size={16} /> {t('catalog.giveBook', 'Отдать книгу')}
             </button>
+          ) : (
+            <Link to="/addbook" className="add-book-btn">
+              <Plus size={16} /> {t('catalog.addBook', 'Добавить книгу')}
+            </Link>
           )
         )}
       </div>
 
-      {renderBookGrid(filteredBooks, activeTab !== 'taken')}
+      {/* Вкладка Запросы */}
+      {activeTab === 'requests' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="book-card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 700 }}>
+              Запросы ко мне
+            </h3>
+            {incomingRequests.length === 0 ? (
+              <p style={{ margin: 0, opacity: 0.7, fontSize: 14 }}>Нет входящих запросов</p>
+            ) : (
+              incomingRequests.map((req) => (
+                <div
+                  key={req.id}
+                  style={{
+                    padding: '10px 0',
+                    borderBottom: '1px solid rgba(128,128,128,0.15)',
+                    display: 'flex',
+                    gap: 12,
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <MiniAvatar src={req.requesterAvatar} size={34} />
+                  <div style={{ flex: 1, minWidth: 200 }}>
+                    <div style={{ fontSize: 14 }}>
+                      <strong>{req.requesterName || req.requesterUsername || 'Пользователь'}</strong>{' '}
+                      хочет взять «{req.bookTitle}»
+                    </div>
+                    <div style={{ fontSize: 12, opacity: 0.7 }}>
+                      {req.bookAuthor ? `${req.bookAuthor} · ` : ''}
+                      {req.returnDate ? `до ${formatDate(req.returnDate)}` : ''}
+                    </div>
+                  </div>
+                  {req.status === 'pending' ? (
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => handleAcceptRequest(req)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          padding: '7px 12px',
+                          borderRadius: 8,
+                          border: 'none',
+                          background: 'linear-gradient(135deg, #22c55e, #16a34a)',
+                          color: '#fff',
+                          fontWeight: 600,
+                          fontSize: 13,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Check size={14} /> Разрешить
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDenyRequest(req)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          padding: '7px 12px',
+                          borderRadius: 8,
+                          border: '1px solid rgba(248,113,113,0.4)',
+                          background: 'transparent',
+                          color: '#f87171',
+                          fontWeight: 600,
+                          fontSize: 13,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <X size={14} /> Отклонить
+                      </button>
+                    </div>
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        background:
+                          req.status === 'accepted'
+                            ? 'rgba(34,197,94,0.15)'
+                            : 'rgba(248,113,113,0.15)',
+                        color: req.status === 'accepted' ? '#16a34a' : '#f87171',
+                      }}
+                    >
+                      {req.status === 'accepted' ? 'Принят' : 'Отклонён'}
+                    </span>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="book-card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 700 }}>
+              Мои запросы
+            </h3>
+            {myRequests.length === 0 ? (
+              <p style={{ margin: 0, opacity: 0.7, fontSize: 14 }}>
+                Вы ещё не отправляли запросов. Найдите книгу в поиске и нажмите «Запросить».
+              </p>
+            ) : (
+              myRequests.map((req) => (
+                <div
+                  key={req.id}
+                  style={{
+                    padding: '10px 0',
+                    borderBottom: '1px solid rgba(128,128,128,0.15)',
+                    display: 'flex',
+                    gap: 12,
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  {req.bookCover ? (
+                    <img src={req.bookCover} alt="" style={{ width: 34, height: 46, objectFit: 'cover', borderRadius: 5, flexShrink: 0 }} />
+                  ) : (
+                    <div style={{ width: 34, height: 46, borderRadius: 5, background: 'rgba(128,128,128,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <BookOpen size={16} />
+                    </div>
+                  )}
+                  <div style={{ flex: 1, minWidth: 200 }}>
+                    <div style={{ fontSize: 14 }}>
+                      «{req.bookTitle}»
+                    </div>
+                    <div style={{ fontSize: 12, opacity: 0.7 }}>
+                      {req.ownerName || req.ownerUsername || `@user${req.ownerId}`}
+                      {req.returnDate ? ` · до ${formatDate(req.returnDate)}` : ''}
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background:
+                        req.status === 'pending'
+                          ? 'rgba(99,102,241,0.15)'
+                          : req.status === 'accepted'
+                          ? 'rgba(34,197,94,0.15)'
+                          : 'rgba(248,113,113,0.15)',
+                      color:
+                        req.status === 'pending'
+                          ? '#6366f1'
+                          : req.status === 'accepted'
+                          ? '#16a34a'
+                          : '#f87171',
+                    }}
+                  >
+                    {req.status === 'pending' && 'В ожидании'}
+                    {req.status === 'accepted' && 'Принят'}
+                    {req.status === 'denied' && 'Отклонён'}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      ) : (
+        renderBookGrid(filteredBooks, activeTab !== 'taken')
+      )}
 
       {isPickerOpen && (
         <BookPickerModal
@@ -679,6 +870,103 @@ export function CatalogPage({
         onClose={() => setGiveModalOpen(false)}
         onSave={onUpdateBook}
       />
+
+      {/* Модалка запроса книги */}
+      {requestModal.open && requestModal.book && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: 16,
+          }}
+          onClick={closeRequestModal}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              background: '#fff',
+              color: '#1f2937',
+              borderRadius: 16,
+              padding: 24,
+              boxShadow: '0 20px 50px rgba(0,0,0,0.35)',
+            }}
+          >
+            <h3 style={{ margin: '0 0 12px', fontSize: 18 }}>Запросить книгу</h3>
+            <div style={{ display: 'flex', gap: 12, marginBottom: 16, alignItems: 'center' }}>
+              {(requestModal.book.cover || requestModal.book.image) && (
+                <img
+                  src={requestModal.book.cover || requestModal.book.image}
+                  alt=""
+                  style={{ width: 46, height: 64, objectFit: 'cover', borderRadius: 6 }}
+                />
+              )}
+              <div>
+                <div style={{ fontWeight: 700 }}>{requestModal.book.title}</div>
+                <div style={{ fontSize: 13, opacity: 0.7 }}>{requestModal.book.author}</div>
+              </div>
+            </div>
+
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+              До какого числа (дата возврата)
+            </label>
+            <input
+              type="date"
+              value={requestReturnDate}
+              min={getTodayStr()}
+              onChange={(e) => setRequestReturnDate(e.target.value)}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: '1px solid rgba(128,128,128,0.3)',
+                fontSize: 14,
+                marginBottom: 16,
+              }}
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                onClick={closeRequestModal}
+                style={{
+                  padding: '10px 16px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(128,128,128,0.35)',
+                  background: 'transparent',
+                  color: 'inherit',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                onClick={submitBookRequest}
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: 10,
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #7c3aed, #a855f7)',
+                  color: '#fff',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Отправить запрос
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

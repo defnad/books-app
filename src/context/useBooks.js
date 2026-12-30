@@ -171,7 +171,6 @@ export const respondToBookRequest = async (request, accept, sessionId) => {
 };
 
 // ==== ДЕДЛАЙНЫ ВОЗВРАТА ====
-
 const getLocalTodayStr = () => {
   const d = new Date();
   const y = d.getFullYear();
@@ -180,7 +179,6 @@ const getLocalTodayStr = () => {
   return `${y}-${m}-${day}`;
 };
 
-// Уведомления "время сдать книгу" для обеих сторон
 const checkReturnDeadlines = (allShares, bookMap, userMap, meId) => {
   if (!meId) return;
   const todayStr = getLocalTodayStr();
@@ -190,14 +188,10 @@ const checkReturnDeadlines = (allShares, bookMap, userMap, meId) => {
 
     const finalDate = String(share.final_date).trim();
     if (!finalDate) return;
-
-    // Ещё не время
     if (todayStr < finalDate) return;
 
     const giverId = share.giver_id != null ? String(share.giver_id) : '';
     const takerId = share.taker_id != null ? String(share.taker_id) : '';
-
-    // Обрабатываем только передачи, где участвую я
     if (giverId !== meId && takerId !== meId) return;
 
     const book = bookMap[share.book_id];
@@ -215,7 +209,6 @@ const checkReturnDeadlines = (allShares, bookMap, userMap, meId) => {
       read: false,
     };
 
-    // Владелец (тот, кто отдал) — «Вам вернёт @taker»
     if (giverId === meId) {
       const notifs = readNotifications(giverId);
       const exists = notifs.some(
@@ -238,7 +231,6 @@ const checkReturnDeadlines = (allShares, bookMap, userMap, meId) => {
       }
     }
 
-    // Получатель (тот, кто взял) — «Вернуть @giver»
     if (takerId === meId) {
       const notifs = readNotifications(takerId);
       const exists = notifs.some(
@@ -352,6 +344,10 @@ export function useBooks(userId) {
         }
       } catch {}
 
+      const meId = String(effectiveUserId);
+
+      // === ВАЖНО: сначала обнуляем все статусы, потом применяем /shares ===
+      // Это убирает «залипшие» is_taken/is_borrowed у старых книг из localStorage
       const bookMap = {};
       allBooksRaw.forEach((b) => {
         bookMap[b.id] = {
@@ -362,11 +358,26 @@ export function useBooks(userId) {
           description: b.description || '',
           pages: b.pages || '',
           year: b.year || b.release_year || '',
+
+          // Сброс статусов перед применением shares
+          is_taken: false,
+          is_borrowed: false,
+          given_to_id: null,
+          given_to_username: '',
+          given_to_name: '',
+          given_to_email: '',
+          given_to_avatar: '',
+          borrowed_from_id: null,
+          borrowed_from_username: '',
+          borrowed_from_name: '',
+          borrowed_from_email: '',
+          borrowed_from_avatar: '',
+          return_date: '',
+          share_id: null,
         };
       });
 
-      const meId = String(effectiveUserId);
-
+      // Применяем активные передачи
       allSharesRaw.forEach((share) => {
         const book = bookMap[share.book_id];
         if (!book) return;
@@ -407,7 +418,7 @@ export function useBooks(userId) {
         }
       });
 
-      // Проверяем дедлайны и создаём уведомления
+      // Дедлайны возврата (уведомления)
       checkReturnDeadlines(allSharesRaw, bookMap, userMap, meId);
 
       const visible = Object.values(bookMap).filter(
@@ -510,7 +521,6 @@ export function useBooks(userId) {
             body: JSON.stringify({ share_id: Number(shareId) }),
           });
           if (res.ok) {
-            // Убираем уведомления этой книги у всех участников
             const currentBook = books.find((b) => String(b.id) === String(id));
             removeBookNotifications(effectiveUserId, id);
             if (currentBook?.given_to_id != null) {
