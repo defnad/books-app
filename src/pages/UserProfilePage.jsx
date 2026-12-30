@@ -199,7 +199,6 @@ export function UserProfilePage({
         ...(foundUser || {}),
       }));
 
-      // Если это мой профиль и аватар пришёл с сервера — обновим контекст
       if (foundUser) {
         const av = extractAvatar(foundUser);
         const myEmail = String(cookies.userEmail || currentUser?.email || '')
@@ -452,7 +451,6 @@ export function UserProfilePage({
       }
     }
 
-    // Fallback: multipart/form-data с файлом
     if (file) {
       const fd = new FormData();
       fd.append('avatar', file);
@@ -848,7 +846,11 @@ export function UserProfilePage({
               const showOwner = st.cls === 'borrowed' && owner;
 
               const ownerId = book.owner_id ?? book.user_id;
-              const canCopy = String(ownerId ?? '') !== String(currentUserId);
+              const isMine = String(ownerId ?? '') === String(currentUserId);
+              const isBorrowedByMe = Boolean(book.is_borrowed);
+
+              // Кнопка «В мои книги» только у чужих книг, которые я ещё не взял
+              const canCopy = !isMine && !isBorrowedByMe && Boolean(onAddBook);
 
               const handleCopyBook = async (e) => {
                 e.preventDefault();
@@ -978,7 +980,7 @@ export function UserProfilePage({
                     {st.text}
                   </span>
 
-                  {canCopy && onAddBook && (
+                  {canCopy && (
                     <button
                       type="button"
                       onClick={handleCopyBook}
@@ -990,7 +992,8 @@ export function UserProfilePage({
                         padding: '7px 10px',
                         borderRadius: 8,
                         border: 'none',
-                        background: 'linear-gradient(135deg, #7c3aed, #a855f7)',
+                        background:
+                          'linear-gradient(135deg, #7c3aed, #a855f7)',
                         color: '#fff',
                         fontWeight: 600,
                         fontSize: 12,

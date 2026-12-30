@@ -133,7 +133,9 @@ export function BookPage({ books = [], onUpdateBook, onDeleteBook, onAddBook }) 
   const isGivenByMe = isOwnedByMe && Boolean(book.is_taken);
   const isBorrowedByMe = Boolean(book.is_borrowed) && !isOwnedByMe;
   const canGive = isOwnedByMe && !book.is_taken && !book.is_borrowed;
-  const canCopy = !isOwnedByMe;
+
+  // Копировать можно только чужую книгу, которая сейчас НЕ взята мной
+  const canCopy = !isOwnedByMe && !isBorrowedByMe;
 
   const ownerId = book.owner_id ?? book.user_id;
   const ownerLabel = ownerId != null ? getUserLabel(ownerId) : '';
